@@ -1,7 +1,7 @@
 import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import { createClient, processLock } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
 import type { Database } from './priorities/database.types';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -11,7 +11,7 @@ export const supabaseConfigured = Boolean(url && anonKey);
 export const supabase = url && anonKey ? createClient<Database>(url, anonKey, {
   auth: {
     ...(Platform.OS !== 'web' ? { storage: AsyncStorage } : {}),
-    autoRefreshToken: true, persistSession: true, detectSessionInUrl: Platform.OS === 'web', lock: processLock,
+    autoRefreshToken: true, persistSession: true, detectSessionInUrl: Platform.OS === 'web',
   },
 }) : null;
 

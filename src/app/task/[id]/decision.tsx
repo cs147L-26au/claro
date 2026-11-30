@@ -164,7 +164,7 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
     {loading ? <><ActivityIndicator color={theme.teal} accessibilityLabel="Loading your decision" /><Body>Opening your decision…</Body></> : researching ? <>
       <ActivityIndicator color={theme.teal} accessibilityLabel="Preparing your recommendation" />
       <Heading>{saving ? 'Saving your recommendation…' : 'Finding your best next move.'}</Heading>
-      {!saving && <Body>Checking options, contact details, and next steps.</Body>}
+      {!saving && <Body>Checking sources, options, and next steps.</Body>}
       <Button secondary label="Cancel" disabled={saving} onPress={cancelResearch} />
     </> : proposal?.status === 'needs_info' ? <>
       <Heading>One more detail.</Heading>
@@ -182,6 +182,8 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
         {!dateFits && <Notice error>{startDate < today() ? 'Choose today or a future start date.' : 'This plan ends after your deadline. Choose an earlier start date or update the deadline.'}</Notice>}
         {pendingPlan ? <Button label={saving ? 'Saving recommendation…' : 'Retry saving recommendation'} busy={saving} onPress={() => void persist(pendingPlan)} /> :
           <Button label={accepting ? 'Adding your plan…' : 'Add plan to calendar'} icon="calendar" busy={accepting} disabled={busy || !dateFits || !matchesSaved} onPress={accept} />}
+        {matchesSaved && snapshot && <Button secondary label="Generate a new plan" icon="sparkles" disabled={busy}
+          onPress={() => void research(snapshot)} />}
       </>}
       {accepted && <Button label="View calendar" icon="calendar" onPress={() => router.navigate({ pathname: '/calendar', params: { date: record.startDate || today() } })} />}
     </> : !error && snapshot ? <>

@@ -3,6 +3,7 @@ import { Keyboard, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect, usePreventRemove } from 'expo-router';
 import { Body, Button, Field, Heading, Notice, Page, s, theme } from './ui';
 import { TaskPriorityCard } from './TaskPriorityCard';
+import { DeadlineField, useDeadlineInput } from './DeadlineField';
 import { suggestDecisionPriorities } from '../lib/ai';
 import { validateDecisionBrief } from '../lib/decision-ai';
 import type { DecisionBrief, DecisionSuggestion } from '../lib/decision-ai';
@@ -18,7 +19,7 @@ export function NewTaskForm() {
   const [newId] = useState(uid);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const { text: dueDate, setText: setDueDate, result: deadline } = useDeadlineInput();
   const [suggestion, setSuggestion] = useState<DecisionSuggestion | null>(null);
   const [analyzedBrief, setAnalyzedBrief] = useState<DecisionBrief | null>(null);
   const [draft, setDraft] = useState<Factor[]>([]);
@@ -67,8 +68,9 @@ export function NewTaskForm() {
   async function analyze() {
     if (request.current || savingRef.current || syncing) return;
     setError('');
+    if (deadline.date === null) { setError(deadline.error); return; }
     let brief;
-    try { brief = validateDecisionBrief({ title, description, dueDate }); }
+    try { brief = validateDecisionBrief({ title, description, dueDate: deadline.date }); }
     catch (e) { setError((e as Error).message); return; }
     Keyboard.dismiss();
     const controller = new AbortController();
@@ -164,7 +166,7 @@ export function NewTaskForm() {
     <Field label="Decision name *" placeholder="e.g. Choose a coffee supplier" value={title} onChangeText={value => { setTitle(value); setError(''); }} maxLength={120} editable={!analyzing} />
     <Field label="Description *" placeholder="What are your goals, choices, and constraints? e.g. I need reliable weekly deliveries for my café, within a $600 budget, without lowering coffee quality." multiline value={description} onChangeText={value => { setDescription(value); setError(''); }} maxLength={2000} editable={!analyzing} />
     <Text style={[s.small, { marginTop: -12 }]}>{description.length}/2,000</Text>
-    <Field label="Decision deadline (optional)" placeholder="YYYY-MM-DD" value={dueDate} onChangeText={value => { setDueDate(value); setError(''); }} maxLength={10} editable={!analyzing} />
+    <DeadlineField value={dueDate} result={deadline} onChangeText={value => { setDueDate(value); setError(''); }} editable={!analyzing} />
     {error ? <Notice error>{error}</Notice> : null}
     <Button icon={editingDetails ? undefined : 'sparkles'} label={analyzing ? 'Finding your priorities…' : editingDetails ? 'Save' : 'Help me make a decision'} busy={analyzing} onPress={analyze} />
     {analyzing && <Button secondary label="Cancel" onPress={cancelAnalysis} />}
