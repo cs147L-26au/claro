@@ -26,7 +26,7 @@ export function Brand({ title = 'Claro' }: { title?: string }) {
   return <View style={s.brand}><Svg width={39} height={39} viewBox="0 0 40 40">
     <Path d="M26 9A14 14 0 1 0 26 31" stroke={theme.teal} strokeWidth={7} fill="none" />
     <Circle cx={22} cy={20} r={5} fill={theme.gold} />
-    <Path d="M28 11 32 5M31 16 38 13M32 22H39M29 28 35 33M25 7 26 2" stroke={theme.gold} strokeWidth={2.8} strokeLinecap="round" />
+    <Path d="M28 11 32 5M31 16 38 13M32 22H39M29 28 35 33" stroke={theme.gold} strokeWidth={2.8} strokeLinecap="round" />
   </Svg><Text style={s.brandText}>{title}</Text></View>;
 }
 export function Page({ children, title, back, action, onBack }: { children: React.ReactNode; title: string; back?: boolean; action?: React.ReactNode; onBack?: () => void }) {
