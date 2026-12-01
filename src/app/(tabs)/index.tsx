@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { Body, Button, Card, Heading, Icon, IconButton, Notice, Page, s, theme } from '../../components/ui';
 import { useStore } from '../../lib/store';
 import { useBusiness } from '../../lib/business';
-import { today } from '../../lib/model';
+import { dueStatus, today } from '../../lib/model';
 import { UpcomingFollowUps } from '../../components/UpcomingFollowUps';
 
 export default function Home() {
@@ -11,9 +11,20 @@ export default function Home() {
   const { business, schemaMissing } = useBusiness();
   const open = data.tasks.filter(t => !t.done);
   const upcoming = data.decisions.filter(d => d.status === 'active' && d.reviewDate).sort((a, b) => a.reviewDate.localeCompare(b.reviewDate));
-  const due = upcoming.filter(d => d.reviewDate <= today()).length + open.filter(t => t.dueDate && t.dueDate <= today()).length;
+  // Red with the overdue count, yellow when something is due within 3 days, green when all is well.
+  // Only deadlines the owner set count: plan steps carry suggested pacing dates, not deadlines.
+  const { overdue, soon } = dueStatus([...open.map(t => t.dueDate), ...upcoming.map(d => d.reviewDate)]);
+  const badge = overdue ? theme.error : soon ? theme.gold : theme.teal;
   return <Page title="Claro" action={<IconButton name="account" label="Account" onPress={() => router.push('/account')} />}>
-    <Card soft><View style={[s.row, { alignItems: 'flex-start' }]}><View style={{ backgroundColor: theme.teal, padding: 10, borderRadius: 24 }}><Icon name="check" color="white" /></View><View style={{ flex: 1, gap: 6 }}><Heading>{due ? `${due} ${due === 1 ? 'thing needs' : 'things need'} a little attention` : 'All good for now'}</Heading><Body>{due ? 'A small step today can make tomorrow easier.' : 'Nothing needs your attention today.'}</Body></View></View></Card>
+    <Card soft><View style={[s.row, { alignItems: 'flex-start' }]}>
+      <View accessibilityLabel={overdue ? `${overdue} overdue` : soon ? `${soon} due soon` : 'Nothing due'} style={{ backgroundColor: badge, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+        {overdue ? <Text style={{ color: 'white', fontSize: 18, fontWeight: '800' }}>{overdue}</Text> : <Icon name="check" color={soon ? theme.ink : 'white'} />}
+      </View>
+      <View style={{ flex: 1, gap: 6 }}>
+        <Heading>{overdue ? `${overdue} overdue` : soon ? `${soon} due soon` : 'All good for now'}</Heading>
+        <Body>{overdue ? 'A small step today can make tomorrow easier.' : soon ? 'Coming up in the next 3 days.' : 'Nothing needs your attention today.'}</Body>
+      </View>
+    </View></Card>
     {schemaMissing ? <Notice>Business plans need one more Supabase step: run supabase/migrations/202611300001_business_profiles.sql in the SQL Editor.</Notice> : <Card>
       <View style={s.row}><Icon name="layers" /><View style={{ flex: 1 }}><Heading>{business?.plan ? `${business.name}’s plan` : 'Build your business plan'}</Heading></View></View>
       {business?.plan ? <>

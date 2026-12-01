@@ -33,3 +33,10 @@ test('saved decisions round-trip with their original priority snapshot', () => {
 test('corrupt and incompatible storage is rejected instead of silently reset', () => {
   for (const raw of ['{', '{}', JSON.stringify({ ...initialData, version: 2 }), JSON.stringify({ ...initialData, tasks: [{}] })]) assert.throws(() => parseStoredData(raw));
 });
+
+test('due status counts overdue dates and those due within 3 days, ignoring empty dates', async () => {
+  const { dueStatus } = await import('../src/lib/model.ts');
+  assert.deepEqual(dueStatus(['2026-11-28', '2026-11-30', '2026-12-03', '2026-12-04', ''], '2026-11-30'), { overdue: 1, soon: 2 });
+  assert.deepEqual(dueStatus(['2026-12-30', '2027-01-01'], '2026-12-30'), { overdue: 0, soon: 2 });
+  assert.deepEqual(dueStatus([], '2026-11-30'), { overdue: 0, soon: 0 });
+});

@@ -19,11 +19,11 @@ export function DeadlineField({ value, onChangeText, result, editable = true }: 
   const preview = result.date ? new Date(`${result.date}T12:00:00`).toLocaleDateString(undefined,
     { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
   return <View style={{ gap: 8 }}>
-    <Field label="Decision deadline (optional)" placeholder="e.g. next week or Dec 15"
+    <Field label="Decision deadline (optional)" placeholder="e.g. next week, Dec 15, or not sure"
       value={value} onChangeText={onChangeText} maxLength={120} editable={editable} autoCapitalize="none" autoCorrect={false} />
     <Text accessibilityLiveRegion="polite" style={[s.small, preview ? { color: theme.teal } : undefined]}>
       {preview ? `Deadline: ${preview}${result.monthFirst ? ' · Month/day order' : ''}`
-        : value.trim() && result.date === '' ? 'No deadline set.' : 'Try tomorrow, in two weeks, Dec 15, or 12/15/2026.'}
+        : value.trim() && result.date === '' ? 'No deadline. Claro will suggest a pace.' : 'Try tomorrow, in two weeks, Dec 15, or not sure.'}
     </Text>
   </View>;
 }

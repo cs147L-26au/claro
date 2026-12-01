@@ -174,9 +174,10 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
       <Button label="Find my recommendation" disabled={!answer.trim() || busy} onPress={() => { if (snapshot) void research(snapshot, answer); }} />
     </> : ready ? <>
       {accepted && <Notice>Plan scheduled · {dateLabel(record.startDate || startDate)}</Notice>}
-      <DecisionPlanDetails key={snapshot ? planInputKey(snapshot.input) : record?.inputKey} plan={ready} startDate={accepted ? record.startDate || startDate : startDate}
+      {/* Siblings need different keys: both restart when the decision's details change, so prefix the shared input key. */}
+      <DecisionPlanDetails key={`details:${snapshot ? planInputKey(snapshot.input) : record?.inputKey}`} plan={ready} startDate={accepted ? record.startDate || startDate : startDate}
         priorities={record?.status === 'accepted' ? record.priorities : snapshot?.priorities || record?.priorities || []} />
-      <PlanDiscussion key={record?.inputKey || taskId} plan={ready} title={snapshot?.input.title || record?.input.title || ''}
+      <PlanDiscussion key={`discussion:${record?.inputKey || taskId}`} plan={ready} title={snapshot?.input.title || record?.input.title || ''}
         description={snapshot?.input.description || record?.input.description || ''} deadline={deadline || ''}
         priorities={snapshot?.priorities || record?.priorities || []} />
       {!accepted && <>

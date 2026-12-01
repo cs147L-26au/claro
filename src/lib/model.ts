@@ -69,3 +69,11 @@ export function parseStoredData(raw: string): AppData {
   }
   return d;
 }
+/** How many dates are past due, and how many fall due today or within the next `soonDays` days. */
+export function dueStatus(dates: string[], on = today(), soonDays = 3) {
+  const [y, m, d] = on.split('-').map(Number);
+  const limit = new Date(y, m - 1, d + soonDays);
+  const soonEnd = `${limit.getFullYear()}-${String(limit.getMonth() + 1).padStart(2, '0')}-${String(limit.getDate()).padStart(2, '0')}`;
+  const valid = dates.filter(Boolean);
+  return { overdue: valid.filter(date => date < on).length, soon: valid.filter(date => date >= on && date <= soonEnd).length };
+}

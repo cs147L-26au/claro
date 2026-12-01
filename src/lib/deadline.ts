@@ -2,14 +2,22 @@ import { casual } from 'chrono-node/en';
 import { validDate } from './model.ts';
 
 export type DeadlineResult = { date: string; error: null; monthFirst: boolean } | { date: null; error: string; monthFirst: false };
-const error = (): DeadlineResult => ({ date: null, error: 'Enter one valid deadline, such as Dec 15, 12/15/2026, or next week.', monthFirst: false });
+const error = (): DeadlineResult => ({ date: null, error: 'Enter a date like Dec 15 or next week, or type not sure.', monthFirst: false });
 const month = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const invalidNamedDay = new RegExp(`(?:\\b${month}\\.?\\s+(3[2-9]|[4-9]\\d)\\b|\\b(3[2-9]|[4-9]\\d)(?:st|nd|rd|th)?\\s+${month}\\b)`, 'i');
 
-/** Interpret entry text locally, keeping API/database dates strictly YYYY-MM-DD. */
+const noDeadline = (): DeadlineResult => ({ date: '', error: null, monthFirst: false });
+const dateWord = new RegExp(`\\b(?:${month}|today|tonight|tomorrow|yesterday|day|days|week|weeks|weekend|month|months|year|years|next|this|end|eod|eow|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b`, 'i');
+
+/**
+ * Interpret entry text locally, keeping API/database dates strictly YYYY-MM-DD.
+ * Owners who don't know yet ("not sure", "flexible", "?") get no deadline, and the AI suggests a pace.
+ * Text that looks like a date but isn't one (e.g. "Dec 35") is still an error, so a typo never drops a real deadline.
+ */
 export function parseDeadline(value: string, reference = new Date()): DeadlineResult {
   let input = value.trim().replace(/\s+/g, ' ');
-  if (!input || /^(?:none|no deadline|no date)$/i.test(input)) return { date: '', error: null, monthFirst: false };
+  if (!input || /^(?:none|no deadline|no date)$/i.test(input)) return noDeadline();
+  if (input.length <= 120 && !/\d/.test(input) && !dateWord.test(input)) return noDeadline();
   if (input.length > 120 || !Number.isFinite(reference.getTime())) return error();
   input = input.replace(/^(?:(?:due(?: date)?|deadline)(?: is)?\s*:?\s+|by\s+|on\s+)+/i, '').replace(/[.!]$/, '').trim();
   if (/^(?:eod|end of (?:the )?day)$/i.test(input)) input = 'today';

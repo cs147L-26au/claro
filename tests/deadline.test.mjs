@@ -39,7 +39,7 @@ test('ambiguous numeric dates disclose month/day interpretation', () => {
 
 test('invalid dates, ranges, multiple dates and partial matches are not silently accepted', () => {
   for (const text of ['2026-02-29', '2026-04-31', '2026-13-02', '02/30/2027', 'February 30, 2027',
-    'January 32, 2027', 'January 32', '32 January', 'someday', 'not tomorrow', 'tomorrow or Friday',
+    'January 32, 2027', 'January 32', '32 January', 'Dec 35', 'not tomorrow', 'tomorrow or Friday',
     'Dec 1–Dec 4', 'Dec 15 nonsense', '4pm', 'x'.repeat(121)]) {
     const result = parseDeadline(text, reference);
     assert.equal(result.date, null, text);
@@ -48,7 +48,7 @@ test('invalid dates, ranges, multiple dates and partial matches are not silently
 });
 
 test('optional deadlines remain optional', () => {
-  for (const text of ['', '   ', 'none', 'No deadline', 'no date']) {
+  for (const text of ['', '   ', 'none', 'No deadline', 'no date', 'not sure', 'Not sure yet', 'idk', 'flexible', 'someday', '?', 'up to the AI']) {
     assert.equal(parseDeadline(text, reference).date, '');
   }
 });
