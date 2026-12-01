@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, Text } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { Body, Button, Field, Heading, Notice, Page, Sheet, s, theme } from '../../../components/ui';
 import { PlanDiscussion } from '../../../components/PlanDiscussion';
+import { ResearchProgress } from '../../../components/ResearchProgress';
 import { DecisionPlanDetails } from '../../../components/DecisionPlanDetails';
 import { useAuth } from '../../../lib/auth';
 import { useStore } from '../../../lib/store';
@@ -165,7 +166,8 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
     {loading ? <><ActivityIndicator color={theme.teal} accessibilityLabel="Loading your decision" /><Body>Opening your decision…</Body></> : researching ? <>
       <ActivityIndicator color={theme.teal} accessibilityLabel="Preparing your recommendation" />
       <Heading>{saving ? 'Saving your recommendation…' : 'Finding your best next move.'}</Heading>
-      {!saving && <Body>Checking sources, options, and next steps.</Body>}
+      {!saving && snapshot ? <ResearchProgress key={planInputKey(snapshot.input)} input={snapshot.input} priorities={snapshot.priorities} />
+        : !saving && <Body>Checking sources, options, and next steps.</Body>}
       <Button secondary label="Cancel" disabled={saving} onPress={cancelResearch} />
     </> : proposal?.status === 'needs_info' ? <>
       <Heading>One more detail.</Heading>
