@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import type { Factor } from '../lib/model';
 import { setImportance } from '../lib/model';
-import { Body, Sheet, s, theme } from './ui';
+import { Body, Button, Sheet, s, theme } from './ui';
 import { PrioritySliders } from './PrioritySliders';
 import { TaskFactorsSheet } from './TaskFactorsSheet';
 
@@ -19,7 +19,9 @@ export function TaskPriorityCard({ title, factors, universalFactors, suggestions
   return <>
     <PrioritySliders factors={factors} title={title} disabled={disabled} showLegend={false}
       onChange={(id, weight) => onChange(setImportance(factors, id, weight))}
-      onExplain={item => setExplainingId(item.id)} onManageFactors={() => setFactorsOpen(true)} />
+      onExplain={item => setExplainingId(item.id)} />
+    {/* A full button, matching "Edit your factors" on the Priorities tab, so it isn't missed under the sliders. */}
+    <Button secondary icon="edit" label="Add or remove factors" disabled={disabled} onPress={() => setFactorsOpen(true)} />
     <TaskFactorsSheet visible={factorsOpen} close={() => setFactorsOpen(false)} factors={factors}
       universalFactors={universalFactors} onChange={onChange} disabled={disabled} />
     <Sheet visible={Boolean(factor)} title={factor?.name || 'Your priority'} close={() => setExplainingId(null)}>
