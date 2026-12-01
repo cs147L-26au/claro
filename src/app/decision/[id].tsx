@@ -22,7 +22,7 @@ export default function DecisionDetail() {
     <Card soft><Text style={s.label}>YOUR CHOICE</Text><Text style={[s.heading, { fontSize: 23 }]}>{d.choice}</Text></Card>
     <View style={{ gap: 8 }}><Heading>Why you chose it</Heading><Body>{d.notes || 'No notes added yet. You can add your reasoning by editing this decision.'}</Body></View>
     {d.alternatives.length > 0 && <Card><Text style={s.title}>Other options considered</Text>{d.alternatives.map((a, i) => <Body key={i}>• {a}</Body>)}</Card>}
-    <Card><Text style={s.title}>What mattered at the time</Text><Body>These are the priorities saved with this decision.</Body>{d.priorities.map(f => <View key={f.id} style={s.row}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: f.color }} /><Text style={[s.label, { flex: 1 }]}>{f.name}</Text><Text style={[s.label, { color: theme.teal }]}>{f.weight}%</Text></View>)}</Card>
+    <Card><Text style={s.title}>What mattered at the time</Text><Body>These are the priorities saved with this decision.</Body>{d.priorities.map(f => <View key={f.id} style={s.row}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: f.color }} /><Text style={[s.label, { flex: 1 }]}>{f.name}</Text><Text style={[s.label, { color: theme.teal }]}>{f.weight}/100</Text></View>)}</Card>
     <Card><Text style={s.title}>A moment to revisit</Text><Body>{d.reviewDate ? dateLabel(d.reviewDate) : 'No review date set'}</Body><Text style={s.small}>Saved {new Date(d.createdAt).toLocaleDateString()} · Updated {new Date(d.updatedAt).toLocaleDateString()}</Text></Card>
     {error ? <Notice error>{error}</Notice> : null}
     <Button label="Edit decision" icon="edit" disabled={busy} onPress={() => router.push({ pathname: '/decision/edit', params: { id: d.id } })} />

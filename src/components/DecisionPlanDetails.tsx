@@ -34,17 +34,14 @@ export function DecisionPlanDetails({ plan, startDate, priorities }: {
   const open = (url: string) => { setError(''); void Linking.openURL(url).catch(() => setError('Could not open this link. Please try again.')); };
   return <>
     <Card soft>
-      <Text style={[s.label, { color: theme.teal }]}>Our recommendation</Text>
-      <Heading>{rec.headline}</Heading>
-      <Body>{rec.reason}</Body>
-      <Button secondary label="Learn more" icon="arrow" onPress={() => open(rec.website)} />
-      <PlanResources resources={rec.contacts} />
+      <Text style={[s.label, { color: theme.teal }]}>Suggested next move</Text>
+      <Text accessibilityRole="header" style={[s.title, { color: theme.teal, lineHeight: 24 }]}>{rec.headline}</Text>
       <Pressable accessibilityRole="button" onPress={() => setSpecsOpen(true)} style={{ minHeight: 44, justifyContent: 'center' }}>
         <Text style={[s.label, { color: theme.teal, textDecorationLine: 'underline' }]}>Details & sources</Text>
       </Pressable>
     </Card>
     {error ? <Notice error>{error}</Notice> : null}
-    <View style={{ gap: 4 }}><Heading>Your {plan.durationDays}-day plan</Heading><Body>{plan.scheduleReason}</Body></View>
+    <Heading>Your next steps</Heading>
     {plan.days.map(day => <View key={day.day} style={{ gap: 10 }}>
       <Text style={[s.label, { color: theme.teal }]}>Day {day.day} · {dateLabel(addPlanDays(startDate, day.day - 1))}</Text>
       {day.actions.map((action, index) => {
@@ -60,6 +57,10 @@ export function DecisionPlanDetails({ plan, startDate, priorities }: {
       })}
     </View>)}
     <Sheet visible={specsOpen} title={rec.name} close={() => setSpecsOpen(false)}>
+      <Body>{rec.reason}</Body>
+      <Button secondary label="Learn more" icon="arrow" onPress={() => open(rec.website)} />
+      <PlanResources resources={rec.contacts} />
+      <Body>{plan.scheduleReason}</Body>
       {rec.specs.map((spec, index) => <View key={index} style={{ gap: 4 }}>
         <Text style={s.label}>{spec.label}</Text><Body>{spec.value}</Body>
         <Pressable accessibilityRole="link" onPress={() => open(spec.sourceUrl)} style={{ minHeight: 36, justifyContent: 'center' }}><Text style={[s.small, { color: theme.teal, textDecorationLine: 'underline' }]}>Source</Text></Pressable>
@@ -67,7 +68,7 @@ export function DecisionPlanDetails({ plan, startDate, priorities }: {
       <Heading>Main trade-off</Heading><Body>{rec.tradeoff}</Body>
       {plan.assumptions.length > 0 && <><Heading>Before you commit</Heading>{plan.assumptions.map((item, index) => <Body key={index}>{item}</Body>)}</>}
       <Heading>Your priorities</Heading>
-      {priorities.map(factor => <View key={factor.id} style={s.between}><Text style={[s.label, { flex: 1 }]}>{factor.name}</Text><Text style={s.label}>{factor.weight}%</Text></View>)}
+      {priorities.map(factor => <View key={factor.id} style={s.between}><Text style={[s.label, { flex: 1 }]}>{factor.name}</Text><Text style={s.label}>{factor.weight}/100</Text></View>)}
       <Heading>Sources</Heading>
       {plan.sources.map(source => <Pressable key={source.url} accessibilityRole="link" onPress={() => open(source.url)} style={{ minHeight: 44, justifyContent: 'center' }}>
         <Text style={[s.body, { color: theme.teal, textDecorationLine: 'underline' }]}>{source.title}</Text>

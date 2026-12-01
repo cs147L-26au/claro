@@ -33,9 +33,8 @@ export function normalizePriorities(rows: readonly Priority[]): Priority[] {
 
 export function validatePriorityTotal(rows: readonly Priority[]): void {
   validateRows(rows);
-  if (!rows.some(row => !row.excluded) || rows.some(row => !Number.isInteger(row.weight)) ||
-    rows.reduce((sum, row) => sum + row.weight, 0) !== 100) {
-    throw new Error('Distribute exactly 100 whole points across your factors.');
+  if (rows.filter(row => !row.excluded).length < 2 || rows.some(row => !Number.isInteger(row.weight))) {
+    throw new Error('Choose at least two factors rated from 0 to 100.');
   }
 }
 
@@ -44,7 +43,7 @@ export function mergePriorities(universal: readonly Priority[], task: readonly P
   validateRows(universal); validateRows(task);
   const merged = new Map(universal.map(row => [row.factor, row]));
   for (const row of task) merged.set(row.factor, row);
-  return normalizePriorities([...merged.values()]);
+  return [...merged.values()].filter(row => !row.excluded).map(({ factor, weight }) => ({ factor, weight }));
 }
 
 // Ratings use 0–100, higher is better for EVERY factor (including cost).

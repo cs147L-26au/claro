@@ -45,12 +45,12 @@ export function TaskFactorsSheet({ visible, close, factors, universalFactors, on
     {view === 'list' && <>
       <View style={{ gap: 0 }}>
         {factors.map((factor, index) => <Pressable key={factor.id} accessibilityRole="button"
-          accessibilityLabel={`Edit ${factor.name}, ${factor.weight}%`} accessibilityState={{ disabled }} disabled={disabled}
+          accessibilityLabel={`Edit ${factor.name}, ${factor.weight}/100`} accessibilityState={{ disabled }} disabled={disabled}
           onPress={() => edit(factor)} style={({ pressed }) => [s.between, {
             minHeight: 58, paddingVertical: 12, borderBottomWidth: index < factors.length - 1 ? 1 : 0,
             borderBottomColor: theme.border, opacity: disabled ? 0.5 : pressed ? 0.6 : 1,
           }]}>
-          <Text style={[s.title, { flex: 1 }]}>{factor.name}</Text><Text style={[s.label, { color: theme.teal }]}>{factor.weight}%</Text>
+          <Text style={[s.title, { flex: 1 }]}>{factor.name}</Text><Text style={[s.label, { color: theme.teal }]}>{factor.weight}/100</Text>
         </Pressable>)}
       </View>
       <Button label="Add factor" icon="plus" disabled={disabled || factors.length >= 8} onPress={() => {
@@ -62,7 +62,7 @@ export function TaskFactorsSheet({ visible, close, factors, universalFactors, on
     {(view === 'add' || view === 'edit') && <>
       <Field label="Name" value={name} maxLength={40} editable={!disabled} autoFocus
         placeholder="e.g. Flexibility" onChangeText={value => { setName(value); setError(''); }} />
-      <Field label="Percentage" value={percentage} maxLength={3} keyboardType="number-pad" editable={!disabled}
+      <Field label="Importance (0–100)" value={percentage} maxLength={3} keyboardType="number-pad" editable={!disabled}
         onChangeText={value => { setPercentage(value); setError(''); }} />
       {error ? <Notice error>{error}</Notice> : null}
       <Button label={view === 'add' ? 'Add' : 'Save'} disabled={disabled} onPress={() => change(list => view === 'add'
@@ -80,7 +80,7 @@ export function TaskFactorsSheet({ visible, close, factors, universalFactors, on
             minHeight: 64, paddingVertical: 10, borderBottomWidth: index < universalFactors.length - 1 ? 1 : 0, borderBottomColor: theme.border,
           }]}>
             <Text style={[s.title, { flex: 1 }]}>{factor.name}</Text>
-            <Text style={s.small}>{factor.weight}%</Text>
+            <Text style={s.small}>{factor.weight}/100</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={added ? `${factor.name} added` : `Add ${factor.name}`}
               accessibilityState={{ disabled: unavailable }} disabled={unavailable}
               onPress={() => change(list => addTaskFactor(list, factor), false)}

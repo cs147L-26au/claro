@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { Body, Button, Field, Heading, Notice, Page, Sheet, s, theme } from '../../../components/ui';
+import { PlanDiscussion } from '../../../components/PlanDiscussion';
 import { DecisionPlanDetails } from '../../../components/DecisionPlanDetails';
 import { useAuth } from '../../../lib/auth';
 import { useStore } from '../../../lib/store';
@@ -159,7 +160,7 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
     } finally { acceptRef.current = false; if (active.current) setAccepting(false); }
   }
 
-  return <Page title={accepted ? 'Your decision & plan' : 'Your decision'} back
+  return <Page title={accepted ? 'Your decision & plan' : 'Generated plan'} back
     onBack={() => { if (!acceptRef.current && !saveRef.current) { cancelResearch(); if (router.canGoBack()) router.back(); else router.replace({ pathname: '/task/[id]/priorities', params: { id: taskId } }); } }}>
     {loading ? <><ActivityIndicator color={theme.teal} accessibilityLabel="Loading your decision" /><Body>Opening your decision…</Body></> : researching ? <>
       <ActivityIndicator color={theme.teal} accessibilityLabel="Preparing your recommendation" />
@@ -175,6 +176,9 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
       {accepted && <Notice>Plan scheduled · {dateLabel(record.startDate || startDate)}</Notice>}
       <DecisionPlanDetails key={snapshot ? planInputKey(snapshot.input) : record?.inputKey} plan={ready} startDate={accepted ? record.startDate || startDate : startDate}
         priorities={record?.status === 'accepted' ? record.priorities : snapshot?.priorities || record?.priorities || []} />
+      <PlanDiscussion key={record?.inputKey || taskId} plan={ready} title={snapshot?.input.title || record?.input.title || ''}
+        description={snapshot?.input.description || record?.input.description || ''} deadline={deadline || ''}
+        priorities={snapshot?.priorities || record?.priorities || []} />
       {!accepted && <>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setDateDraft(startDate); setDateError(''); setDateOpen(true); }} style={{ minHeight: 44, justifyContent: 'center' }}>
           <Text style={[s.label, { color: theme.teal }]}>Starts {dateLabel(startDate)} · Change</Text>

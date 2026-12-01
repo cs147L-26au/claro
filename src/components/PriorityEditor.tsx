@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { Body, Button, Card, Field, Heading, Icon, IconButton, Notice, Sheet, s, theme } from './ui';
 import { PrioritySliders } from './PrioritySliders';
 import { TaskPriorityCard } from './TaskPriorityCard';
-import { colors, defaultFactors, Factor, normalize, rebalance, uid, validateFactors } from '../lib/model';
+import { colors, defaultFactors, Factor, setImportance, uid, validateFactors } from '../lib/model';
 import { suggestPriorities, Suggestion } from '../lib/ai';
 
 export function PriorityEditor({ factors, onSave, task = false, forceSave = false, disabled = false, autoSave = false, onDirtyChange, onBusyChange, saveLabel, savedMessage, title, universalFactors = [] }: {
@@ -29,6 +29,8 @@ export function PriorityEditor({ factors, onSave, task = false, forceSave = fals
   const [aiOpen, setAiOpen] = useState(false);
   const [context, setContext] = useState('');
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
+  // Factors the owner chose to keep as they are; every other suggestion is applied.
+  const [kept, setKept] = useState<string[]>([]);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
   const requestId = useRef(0);
@@ -60,7 +62,7 @@ export function PriorityEditor({ factors, onSave, task = false, forceSave = fals
     const timer = setTimeout(async () => {
       if (writing.current || !mounted.current) return;
       const next = draftRef.current.map(f => ({ ...f }));
-      if (!validateFactors(next)) { setError('Keep 2–8 priorities totaling 100%.'); return; }
+      if (!validateFactors(next)) { setError('Keep 2–8 priorities rated from 0 to 100.'); return; }
       writing.current = true; setBusy(true);
       try {
         await saveRef.current(next);
@@ -74,11 +76,11 @@ export function PriorityEditor({ factors, onSave, task = false, forceSave = fals
     }, 350);
     return () => clearTimeout(timer);
   }, [autoSave, draft, dirty, saving, disabled, error]);
-  function change(id: string, value: number) { setDraft(f => rebalance(f, id, value)); setNotice(''); setError(''); }
+  function change(id: string, value: number) { setDraft(f => setImportance(f, id, value)); setNotice(''); setError(''); }
   async function update() {
     setBusy(true); setError('');
     try {
-      if (!validateFactors(draft)) throw new Error('Keep 2–8 factors and a total of exactly 100 points.');
+      if (!validateFactors(draft)) throw new Error('Keep 2–8 factors rated from 0 to 100.');
       await onSave(draft);
       setNotice(savedMessage || (task ? 'Task priorities saved. Ranking is being refreshed.' : 'Universal priorities saved. Task rankings now use these weights where no override exists.'));
     } catch (e) { setError(e instanceof Error ? e.message : (e as { message?: string })?.message || 'Could not save priorities. Please try again.'); }
@@ -86,7 +88,7 @@ export function PriorityEditor({ factors, onSave, task = false, forceSave = fals
   }
   async function ask() {
     const request = ++requestId.current;
-    setAiBusy(true); setAiError(''); setSuggestion(null);
+    setAiBusy(true); setAiError(''); setSuggestion(null); setKept([]);
     try { const result = await suggestPriorities(context, draft); if (request === requestId.current) setSuggestion(result); }
     catch (e) { if (request === requestId.current) setAiError(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { if (request === requestId.current) setAiBusy(false); }
@@ -106,21 +108,21 @@ export function PriorityEditor({ factors, onSave, task = false, forceSave = fals
       setNotice(''); setError('');
     }} />
     <Sheet visible={editing} title="Your decision factors" close={() => setEditing(false)}>
-      <Body>Keep 2–8 factors that reflect how you make decisions. Shares rebalance when you remove a factor.</Body>
-      <View style={s.between}><Heading>Your factors</Heading><Text style={s.small}>{editDraft.length} factors · 100%</Text></View>
-      {editDraft.map((f, i) => <Card key={f.id}><View style={s.row}><View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: f.color }} /><View style={{ flex: 1 }}><Text style={s.label}>{f.name || `New factor ${i + 1}`}</Text>{expandedId !== f.id && <Text style={s.small}>{f.description}</Text>}</View><Text style={s.label}>{f.weight}%</Text><IconButton name="edit" label={`Edit ${f.name || 'new factor'}`} onPress={() => setExpandedId(expandedId === f.id ? '' : f.id)} /></View>
+      <Body>Keep 2–8 factors that reflect how you make decisions.</Body>
+      <View style={s.between}><Heading>Your factors</Heading><Text style={s.small}>{editDraft.length} factors</Text></View>
+      {editDraft.map((f, i) => <Card key={f.id}><View style={s.row}><View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: f.color }} /><View style={{ flex: 1 }}><Text style={s.label}>{f.name || `New factor ${i + 1}`}</Text>{expandedId !== f.id && <Text style={s.small}>{f.description}</Text>}</View><Text style={s.label}>{f.weight}/100</Text><IconButton name="edit" label={`Edit ${f.name || 'new factor'}`} onPress={() => setExpandedId(expandedId === f.id ? '' : f.id)} /></View>
         {expandedId === f.id && <>
         <Field label={`Factor ${i + 1} name`} value={f.name} maxLength={40} onChangeText={name => setEditDraft(editDraft.map(x => x.id === f.id ? { ...x, name } : x))} />
         <Field label={`Factor ${i + 1} description`} value={f.description} maxLength={140} onChangeText={description => setEditDraft(editDraft.map(x => x.id === f.id ? { ...x, description } : x))} />
-        <Text style={s.label}>Importance · {f.weight}%</Text><Slider accessibilityLabel={`${f.name || 'New factor'} importance`} minimumValue={0} maximumValue={100} step={1} value={f.weight} minimumTrackTintColor={theme.teal} maximumTrackTintColor={theme.soft} thumbTintColor={theme.teal} onValueChange={value => setEditDraft(current => rebalance(current, f.id, value))} style={{ height: 35 }} />
-        <Button secondary label="Remove factor" disabled={editDraft.length <= 2} onPress={() => setEditDraft(normalize(editDraft.filter(x => x.id !== f.id)))} />
+        <Text style={s.label}>Importance · {f.weight}/100</Text><Slider accessibilityLabel={`${f.name || 'New factor'} importance`} minimumValue={0} maximumValue={100} step={1} value={f.weight} minimumTrackTintColor={theme.teal} maximumTrackTintColor={theme.soft} thumbTintColor={theme.teal} onValueChange={value => setEditDraft(current => setImportance(current, f.id, value))} style={{ height: 35 }} />
+        <Button secondary label="Remove factor" disabled={editDraft.length <= 2} onPress={() => setEditDraft(editDraft.filter(x => x.id !== f.id))} />
         </>}
       </Card>)}
       <Button secondary icon="plus" label="Add factor" disabled={editDraft.length >= 8} onPress={() => { const id = uid(); setEditDraft([...editDraft, { id, name: '', description: '', weight: 0, color: colors.find(c => !editDraft.some(f => f.color === c)) || colors[0] }]); setExpandedId(id); }} />
       {editError ? <Notice error>{editError}</Notice> : null}
       <Button label="Use these factors" onPress={() => {
         if (editDraft.some(f => !f.name.trim()) || new Set(editDraft.map(f => f.name.trim().toLowerCase())).size !== editDraft.length) { setEditError('Give each factor a different, non-empty name.'); return; }
-        setDraft(normalize(editDraft.map(f => ({ ...f, name: f.name.trim(), description: f.description.trim() })))); setEditing(false); setNotice('');
+        setDraft(editDraft.map(f => ({ ...f, name: f.name.trim(), description: f.description.trim() }))); setEditing(false); setNotice('');
       }} />
     </Sheet>
     <Sheet visible={aiOpen} title="Let’s find your balance" close={closeAi}>
@@ -130,12 +132,24 @@ export function PriorityEditor({ factors, onSave, task = false, forceSave = fals
       {aiError ? <Notice error>{aiError}</Notice> : null}
       <Button icon="sparkles" label={aiBusy ? 'Thinking through your priorities…' : suggestion ? 'Try another suggestion' : 'Suggest my priorities'} busy={aiBusy} disabled={context.trim().length < 15} onPress={ask} />
       {suggestion && <>
-        <View style={{ gap: 8 }}><Heading>A starting point for you</Heading><Body>{suggestion.summary}</Body></View>
-        {draft.map(f => { const proposed = suggestion.factors.find(x => x.id === f.id)!; return <Card key={f.id}>
-          <View style={s.between}><Text style={s.title}>{f.name}</Text><Text style={[s.title, { color: theme.teal }]}>{f.weight}% → {proposed.weight}%</Text></View><Body>{proposed.reason}</Body>
-        </Card>; })}
-        <Text style={s.small}>Adjust our suggestions to fit your business.</Text>
-        <Button label="Use this suggestion" onPress={() => { setDraft(draft.map(f => ({ ...f, weight: suggestion.factors.find(x => x.id === f.id)!.weight }))); setNotice('Suggestion applied to your draft. Adjust anything, then update priorities to save.'); closeAi(); }} />
+        <View style={{ gap: 6 }}><Heading>Our suggestion</Heading><Body>{suggestion.summary}</Body></View>
+        <Card>{draft.map((f, i) => {
+          const proposed = suggestion.factors.find(x => x.id === f.id)!;
+          const use = !kept.includes(f.id);
+          return <View key={f.id} style={{ gap: 10 }}>{i > 0 && <View style={s.divider} />}
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: use }} accessibilityLabel={`Use suggestion for ${f.name}: ${proposed.weight} out of 100`}
+              onPress={() => setKept(use ? [...kept, f.id] : kept.filter(id => id !== f.id))} style={[s.row, { alignItems: 'flex-start' }]}>
+              <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: theme.teal, backgroundColor: use ? theme.teal : 'transparent', alignItems: 'center', justifyContent: 'center', marginTop: 1 }}>{use && <Icon name="check" size={14} color="white" />}</View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <View style={s.between}><Text style={s.label}>{f.name}</Text><Text style={[s.label, { color: use ? theme.teal : theme.muted }]}>{use ? `${f.weight} → ${proposed.weight}` : `Keep ${f.weight}`}</Text></View>
+                <Text style={s.small}>{proposed.reason}</Text>
+              </View>
+            </Pressable>
+          </View>;
+        })}</Card>
+        <Text style={s.small}>Untick any you’d rather keep. You can still fine-tune every slider before saving.</Text>
+        <Button label={kept.length === draft.length ? 'Nothing to apply' : kept.length ? `Use ${draft.length - kept.length} of ${draft.length} suggestions` : 'Use these suggestions'} disabled={kept.length === draft.length}
+          onPress={() => { setDraft(draft.map(f => kept.includes(f.id) ? f : { ...f, weight: suggestion.factors.find(x => x.id === f.id)!.weight })); setNotice('Suggestions added to your draft. Adjust anything, then save.'); closeAi(); }} />
       </>}
       <Button secondary label="Keep my priorities" onPress={closeAi} />
     </Sheet>

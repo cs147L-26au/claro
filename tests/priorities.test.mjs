@@ -1,30 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergePriorities, normalizePriorities, scoreOptions, validatePriorityTotal } from '../src/lib/priorities/logic.ts';
-import { defaultFactors, normalize, rebalance } from '../src/lib/model.ts';
+import { defaultFactors, setImportance } from '../src/lib/model.ts';
 
 const universal = defaultFactors.map(f => ({ factor: f.id, weight: f.weight }));
 const total = rows => rows.reduce((sum, row) => sum + row.weight, 0);
 const candidate = (id, ratings = {}) => ({ id, name: `Option ${id}`, ratings });
 
-test('all slider positions, additions, removals, and reset preserve exactly 100 points', () => {
-  for (const factor of defaultFactors) for (let point = 0; point <= 100; point++) {
-    const factors = rebalance(defaultFactors, factor.id, point);
-    assert.equal(total(factors), 100);
-    assert.equal(total(normalize(factors.slice(1))), 100);
-    assert.equal(total([...factors, { ...factor, id: 'extra', weight: 0 }]), 100);
+test('setting any slider changes only that factor', () => {
+  for (const factor of defaultFactors) for (const point of [0, 1, 80, 100]) {
+    const result = setImportance(defaultFactors, factor.id, point);
+    assert.deepEqual(result.map(f => f.weight), defaultFactors.map(f => f.id === factor.id ? point : f.weight));
   }
-  assert.equal(total(defaultFactors), 100);
 });
 test('no task overrides falls back to universal without mutating inputs', () => {
   const original = structuredClone(universal);
   assert.deepEqual(mergePriorities(universal), universal);
   assert.deepEqual(universal, original);
 });
-test('per-factor overrides retain universal fallbacks and renormalize to 100', () => {
+test('per-factor overrides retain universal fallbacks at their original scores', () => {
   const result = mergePriorities(universal, [{ factor: 'cost', weight: 70 }]);
-  assert.deepEqual(result.map(f => f.weight), [50, 22, 7, 14, 7]);
-  assert.equal(total(result), 100);
+  assert.deepEqual(result.map(f => f.weight), [70, 30, 10, 20, 10]);
+  assert.equal(total(result), 140);
 });
 test('zero overrides win, exclusions remove, and new factors join the effective set', () => {
   const result = mergePriorities(universal, [
@@ -33,7 +30,7 @@ test('zero overrides win, exclusions remove, and new factors join the effective 
   assert.equal(result.find(f => f.factor === 'cost').weight, 0);
   assert.equal(result.some(f => f.factor === 'quality'), false);
   assert.ok(result.some(f => f.factor === 'local'));
-  assert.equal(total(result), 100);
+  assert.equal(total(result), 60);
 });
 test('all-zero input and rounding produce deterministic whole points', () => {
   assert.deepEqual(normalizePriorities(['a', 'b', 'c'].map(factor => ({ factor, weight: 0 }))).map(f => f.weight), [34, 33, 33]);

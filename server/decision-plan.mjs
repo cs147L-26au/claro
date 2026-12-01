@@ -15,8 +15,8 @@ export function validatePlanRequest(body) {
       !factors.every(f => f && typeof f.id === 'string' && /^[\w-]{1,80}$/.test(f.id) && typeof f.name === 'string' &&
         f.name.trim() && f.name.length <= 40 && typeof f.description === 'string' && f.description.length <= 140 &&
         Number.isInteger(f.weight) && f.weight >= 0 && f.weight <= 100) ||
-      new Set(factors.map(f => f.id)).size !== factors.length || factors.reduce((sum, f) => sum + f.weight, 0) !== 100) {
-    throw new ApiError(400, 'Use 2–8 priorities totaling 100%.');
+      new Set(factors.map(f => f.id)).size !== factors.length) {
+    throw new ApiError(400, 'Use 2–8 priorities rated from 0 to 100.');
   }
   return { ...brief, startDate: body.startDate, context: body.context.trim(), factors: factors.map(({ id, name, description, weight }) => ({ id, name: name.trim(), description: description.trim(), weight })) };
 }

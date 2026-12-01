@@ -34,8 +34,13 @@ test('rate limits and provider authorization errors do not leak upstream respons
     await assert.rejects(generatePriorities(input, { key: 'test', fetchImpl: async () => new Response('secret upstream diagnostics', { status: upstream }) }), e => e.status === status && !e.message.includes('secret'));
   }
 });
-test('malformed, truncated, duplicate, unknown, and non-totaling suggestions are rejected', async () => {
-  for (const factors of [[], [result.factors[0], result.factors[0]], [{ ...result.factors[0], id: 'unknown' }, result.factors[1]], [{ ...result.factors[0], weight: 10 }, result.factors[1]], [{ ...result.factors[0], weight: -30 }, { ...result.factors[1], weight: 130 }]]) {
+test('malformed, truncated, duplicate, and unknown suggestions are rejected; ratings are independent and reasons are short', async () => {
+  // Ratings no longer need to add up to 100.
+  assert.equal(validateResult({ ...result, factors: [{ ...result.factors[0], weight: 90 }, { ...result.factors[1], weight: 85 }] }, input.factors).factors[0].weight, 90);
+  const long = validateResult({ summary: 'Quality first. Then cost. And more detail nobody needs.', factors: [{ ...result.factors[0], reason: `${'very '.repeat(40)}long.` }, result.factors[1]] }, input.factors);
+  assert.equal(long.summary, 'Quality first.');
+  assert.ok(long.factors[0].reason.length <= 90 && long.factors[0].reason.endsWith('…'));
+  for (const factors of [[], [result.factors[0], result.factors[0]], [{ ...result.factors[0], id: 'unknown' }, result.factors[1]], [{ ...result.factors[0], weight: -30 }, { ...result.factors[1], weight: 130 }]]) {
     assert.throws(() => validateResult({ ...result, factors }, input.factors));
   }
   for (const choice of [{ finish_reason: 'length', message: { content: JSON.stringify(result) } }, { finish_reason: 'stop', message: { content: 'not JSON' } }]) {

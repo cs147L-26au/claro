@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Chip, Empty, Field, IconButton, Notice, Page, s, theme } from '../components/ui';
-import { PriorityChart } from '../components/PriorityChart';
 import { useSavedTaskPriorities } from '../lib/priorities/hooks';
 
 const filters = ['All', 'Custom', 'Completed'] as const;
@@ -25,7 +24,8 @@ export default function SavedPriorities() {
         onPress={() => router.push({ pathname: '/task/[id]/priorities', params: { id: item.task.id } })}
         style={({ pressed }) => ({ width: '48%', gap: 8, opacity: pressed ? 0.65 : 1 })}>
         <View style={[s.card, { padding: 8, alignItems: 'center', gap: 8 }]}>
-          <PriorityChart factors={item.effective} chartOnly segmentLabels centerLabel={item.task.title} />
+          <Text style={s.label}>{item.task.title}</Text>
+          {item.effective.map(f => <Text key={f.id} style={s.small}>{f.name} · {f.weight}/100</Text>)}
         </View>
         <Text style={[s.small, { textAlign: 'center', color: theme.teal }]}>View task priorities</Text>
       </Pressable>)}

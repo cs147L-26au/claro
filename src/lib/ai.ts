@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { Factor, validateFactors } from './model';
+import type { BusinessProfile } from './business-data';
 import { DecisionBrief, requestDecisionPriorities } from './decision-ai';
 import type { DecisionPlanInput } from './decision-plan';
 import { requestDecisionPlan } from './decision-plan-client';
@@ -41,4 +42,47 @@ export async function suggestPriorities(context: string, factors: Factor[]): Pro
     if (error instanceof TypeError) throw new Error('Cannot reach the AI service. Start npm run api on your computer and check that both devices are on the same Wi-Fi.');
     throw error;
   } finally { clearTimeout(timeout); }
+}
+
+export type ChatMessage = { role: 'user' | 'assistant'; content: string };
+export type OnboardingTurn = { reply: string; quickReplies: string[]; plan: (Suggestion & { goals: string[] }) | null };
+/** One turn of the onboarding co-creation chat. Only the chat, business profile, factors, and draft are sent. */
+export async function onboardingTurn(business: BusinessProfile, messages: ChatMessage[], factors: Factor[], plan: { summary: string; goals: string[] } | null): Promise<OnboardingTurn> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 35000);
+  try {
+    const response = await fetch(`${apiUrl()}/api/onboarding`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+      body: JSON.stringify({
+        business: { name: business.name, ownerName: business.ownerName, industry: business.industry, stage: business.stage },
+        messages: messages.slice(-40), factors: factors.map(({ id, name, description, weight }) => ({ id, name, description, weight })), plan,
+      }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Claro is unavailable right now. Please try again.');
+    const weights = body?.plan?.factors;
+    if (!body || typeof body.reply !== 'string' || !Array.isArray(body.quickReplies) || (body.plan !== null && (
+      typeof body.plan?.summary !== 'string' || !Array.isArray(body.plan.goals) || !Array.isArray(weights) || weights.length !== factors.length ||
+      new Set(weights.map((f: { id: string }) => f.id)).size !== factors.length ||
+      !validateFactors(factors.map(f => ({ ...f, weight: weights.find((r: { id: string }) => r.id === f.id)?.weight })))))) {
+      throw new Error('Claro’s reply was incomplete. Please try again.');
+    }
+    return body;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('Claro took too long to respond. Please try again.');
+    if (error instanceof TypeError) throw new Error('Cannot reach the AI service. Start npm run api on your computer and check that both devices are on the same Wi-Fi.');
+    throw error;
+  } finally { clearTimeout(timeout); }
+}
+
+export async function askAboutPlan(context: string, messages: ChatMessage[], signal: AbortSignal): Promise<string> {
+  const response = await fetch(`${apiUrl()}/api/plan-discussion`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+    body: JSON.stringify({ context, messages: messages.slice(-9) }),
+  });
+  const body = await response.json();
+  if (!response.ok || typeof body?.reply !== 'string' || !body.reply.trim()) {
+    throw new Error(body?.error || 'Could not get a reply. Please try again.');
+  }
+  return body.reply;
 }
