@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupCalendarActions } from '../src/lib/calendar-actions.ts';
+import { groupCalendarActions, splitFinishedGroups } from '../src/lib/calendar-actions.ts';
 
 const row = (id, decisionId, dueDate, done = false) => ({ id, decision_id: decisionId,
   due_date: dueDate, done, user_id: 'account', title: id, notes: '', created_at: '2026-11-30T12:00:00Z' });
@@ -44,4 +44,13 @@ test('separate decisions group by deadline without inventing deadlines for manua
   assert.equal(groups[2].deadline, '');
   assert.equal(groups[2].steps[0].due_date, '2026-12-01');
   assert.deepEqual(groupCalendarActions([], [], [], []), []);
+});
+
+test('checked steps stay with their plan until every step is done, then the plan moves to completed', () => {
+  const groups = groupCalendarActions([row('a1', 'a', '2026-12-01', true), row('a2', 'a', '2026-12-02'),
+    row('b1', 'b', '2026-12-01', true), row('b2', 'b', '2026-12-03', true)], [plan('a', 'task-a', '2026-12-10'), plan('b', 'task-b', '2026-12-11')], [], []);
+  const { active, finished } = splitFinishedGroups(groups);
+  assert.deepEqual(active.map(g => g.decisionId), ['a']);
+  assert.deepEqual(active[0].steps.map(r => [r.id, r.done]), [['a1', true], ['a2', false]]);
+  assert.deepEqual(finished.map(g => g.decisionId), ['b']);
 });

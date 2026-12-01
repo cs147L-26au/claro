@@ -33,3 +33,9 @@ export function groupCalendarActions(rows: PostDecisionTaskRow[],
   return [...groups.values()].sort((a, b) =>
     (a.deadline || '9999-12-31').localeCompare(b.deadline || '9999-12-31') || a.title.localeCompare(b.title));
 }
+
+/** A plan stays in the action list (checked steps included) until every step is done, then it moves to completed. */
+export function splitFinishedGroups(groups: CalendarActionGroup[]) {
+  const finished = (group: CalendarActionGroup) => group.steps.length > 0 && group.completed === group.steps.length;
+  return { active: groups.filter(group => !finished(group)), finished: groups.filter(finished) };
+}

@@ -8,7 +8,7 @@ import { useAcceptedTaskPlans } from '../../lib/decision-plans';
 import type { PlanAction } from '../../lib/decision-plan';
 import { useStore } from '../../lib/store';
 import { dateLabel, today, uid, validDate } from '../../lib/model';
-import { groupCalendarActions } from '../../lib/calendar-actions';
+import { groupCalendarActions, splitFinishedGroups, type CalendarActionGroup } from '../../lib/calendar-actions';
 
 export default function Calendar() {
   const { date, addedTaskId, noticeId } = useLocalSearchParams<{ date?: string; addedTaskId?: string; addedTaskTitle?: string; noticeId?: string }>();
@@ -49,6 +49,8 @@ export default function Calendar() {
   }
   const [adding, setAdding] = useState(false);
   const [decisionId, setDecisionId] = useState('');
+  // The goal the new step belongs to, when added from that goal (skips choosing a decision).
+  const [addingFor, setAddingFor] = useState('');
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [dueDate, setDueDate] = useState(selected);
@@ -58,9 +60,7 @@ export default function Calendar() {
   const [showCompleted, setShowCompleted] = useState(false);
   const groups = useMemo(() => groupCalendarActions(followups.data, plans.data, data.tasks, data.decisions),
     [followups.data, plans.data, data.tasks, data.decisions]);
-  const visibleGroups = groups.map(group => ({ ...group, visibleSteps: group.steps.filter(row => showCompleted || !row.done) }))
-    .filter(group => group.visibleSteps.length);
-  const completedCount = followups.data.filter(row => row.done).length;
+  const { active: activeGroups, finished: finishedGroups } = splitFinishedGroups(groups);
   const deadlineCounts = new Map<string, number>();
   groups.filter(group => group.deadline).forEach(group => deadlineCounts.set(group.deadline, (deadlineCounts.get(group.deadline) || 0) + 1));
   const selectedDeadlines = groups.filter(group => group.deadline === selected);
@@ -79,36 +79,28 @@ export default function Calendar() {
     } catch (e) { setError((e as { message?: string })?.message || 'Could not save this follow-up.'); }
     finally { setBusy(false); }
   }
-  return <Page title="Calendar" action={<IconButton name="history" label="Refresh actions and deadlines" onPress={refresh} />}>
-    {banner ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.card, s.soft, s.row, { paddingVertical: 10 }]}>
-      <Icon name="check" size={20} />
-      <Text style={[s.label, { flex: 1, color: theme.teal }]}>{banner}</Text>
-      <IconButton name="close" label="Dismiss calendar confirmation" onPress={() => setBanner('')} />
-    </View> : null}
-    <Heading>Your action list</Heading>
-    <Body>You can complete several steps on the same day. Work at your own pace and aim to finish each plan by its deadline.</Body>
-    {followups.data.length > 0 && <Text style={[s.label, { color: theme.teal }]}>{completedCount} of {followups.data.length} actions complete</Text>}
-    {followups.loading && <ActivityIndicator accessibilityLabel="Loading follow-ups" color={theme.teal} />}
-    {followups.error ? <><Notice error>{followups.error}</Notice><Button secondary label="Try again" onPress={followups.refresh} /></> : null}
-    {plans.error ? <><Notice error>{plans.error}</Notice><Button secondary label="Reload plan details" onPress={plans.refresh} /></> : null}
-    {!adding && error ? <Notice error>{error}</Notice> : null}
-    {visibleGroups.map(group => <View key={group.decisionId} style={{ gap: 12 }}>
+  // The overarching goal: bolder and a step larger than its task titles (17). The list's count uses the same style.
+  const goalTitle = { fontSize: 20, lineHeight: 26, fontWeight: '800' as const, color: theme.ink, letterSpacing: -0.3 };
+  const renderGroup = (group: CalendarActionGroup) => <View key={group.decisionId} style={{ gap: 12 }}>
       <View style={{ gap: 4 }}>
-        <Heading>{group.title}</Heading>
+        <Text accessibilityRole="header" style={goalTitle}>{group.title}</Text>
+        <Text style={s.small}>{group.completed} of {group.steps.length} steps complete</Text>
         <Text style={[s.label, { color: theme.teal }]}>{group.deadline ? `Finish by ${dateLabel(group.deadline)}`
           : plans.loading ? 'Loading plan deadline…' : plans.error ? 'Plan deadline unavailable' : 'No overall deadline set'}</Text>
-        <Text style={s.small}>{group.completed} of {group.steps.length} steps complete</Text>
       </View>
-      {group.visibleSteps.map(row => {
+      {group.steps.map(row => {
       const action = plannedActions.get(row.id);
       const isExpanded = expandedActions.includes(row.id);
-      const titleStyle = [s.title, { flex: 1, textDecorationLine: row.done ? 'line-through' as const : 'none' as const }];
+      const titleStyle = [s.title, { flex: 1 }, row.done && { textDecorationLine: 'line-through' as const, color: theme.muted }];
       return <Card key={row.id}>
         <View style={s.row}>
           <Pressable accessibilityRole="checkbox" accessibilityLabel={`${row.done ? 'Reopen' : 'Complete'} ${row.title}`} accessibilityState={{ checked: row.done, disabled: busy }} disabled={busy}
             onPress={async () => { setBusy(true); setError(''); try { await followups.setDone(row.id, !row.done); } catch (e) { setError((e as { message?: string })?.message || 'Could not update follow-up.'); } finally { setBusy(false); } }}
-            style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, borderWidth: 1, borderColor: theme.border, backgroundColor: row.done ? theme.soft : theme.white }}>
-            {row.done && <Icon name="check" />}
+            style={{ width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }}>
+            {/* Same checkbox as the Tasks screen. */}
+            <View style={{ width: 25, height: 25, borderRadius: 8, borderWidth: 1.5, borderColor: theme.teal, backgroundColor: row.done ? theme.teal : 'white', alignItems: 'center', justifyContent: 'center' }}>
+              {row.done && <Icon name="check" color="white" size={17} />}
+            </View>
           </Pressable>
           {action ? <Pressable accessibilityRole="button" accessibilityLabel={`${row.title}, ${isExpanded ? 'hide' : 'show'} details`}
             accessibilityState={{ expanded: isExpanded }}
@@ -124,15 +116,19 @@ export default function Calendar() {
         </Pressable>}
       </Card>;
       })}
-    </View>)}
-    {!followups.loading && !followups.error && !visibleGroups.length && <Empty icon="check"
-      title={followups.data.length ? 'All caught up' : 'No actions yet'}
-      text={followups.data.length ? 'Your actions are complete. You can show completed steps to review or reopen them.' : 'Add a decision plan to see all its next steps here.'} />}
-    {completedCount > 0 && <Button secondary label={showCompleted ? 'Hide completed actions' : `Show completed actions (${completedCount})`}
-      onPress={() => setShowCompleted(value => !value)} />}
-    <Button icon="plus" label="Add post-decision task" onPress={() => { setNewId(uid()); setDecisionId(''); setTitle(''); setNotes(''); setDueDate(selected); setError(''); setAdding(true); }} />
+      <Button secondary icon="plus" label={`Add a step to ${group.title} process`} onPress={() => openAdd(group.decisionId, group.title)} />
+  </View>;
+  function openAdd(id: string, goal: string) {
+    setNewId(uid()); setDecisionId(id); setAddingFor(goal); setTitle(''); setNotes(''); setDueDate(selected); setError(''); setAdding(true);
+  }
+  return <Page title="Calendar" action={<IconButton name="history" label="Refresh actions and deadlines" onPress={refresh} />}>
+    {banner ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.card, s.soft, s.row, { paddingVertical: 10 }]}>
+      <Icon name="check" size={20} />
+      <Text style={[s.label, { flex: 1, color: theme.teal }]}>{banner}</Text>
+      <IconButton name="close" label="Dismiss calendar confirmation" onPress={() => setBanner('')} />
+    </View> : null}
     <Heading>Calendar overview</Heading>
-    <Body>Action dates suggest a pace. You can finish steps earlier; your full action list stays above.</Body>
+    <Body>Action dates suggest a pace. You can finish steps earlier; your ongoing task list is below.</Body>
     <Card>
       <View style={s.between}>
         <IconButton name="back" label="Previous month" onPress={() => moveMonth(-1)} />
@@ -163,21 +159,33 @@ export default function Calendar() {
       <View style={{ alignItems: 'center' }}><Chip label="Today" onPress={() => setSelected(today())} /></View>
     </Card>
     <Heading>{dateLabel(selected)}</Heading>
-    {followups.loading ? <ActivityIndicator accessibilityLabel="Loading calendar dates" color={theme.teal} /> : !followups.error &&
-      <Body>{counts.get(selected) || 0} open action{counts.get(selected) === 1 ? '' : 's'} dated here. Complete them whenever you’re ready.</Body>}
     {selectedDeadlines.map(group => <Card key={`deadline-${group.decisionId}`} soft>
       <Text style={s.label}>Plan deadline · {group.title}</Text>
       <Body>{group.completed === group.steps.length ? 'All actions complete.' : `${group.steps.length - group.completed} action${group.steps.length - group.completed === 1 ? '' : 's'} remaining.`}</Body>
       <Button secondary label="View decision & plan" onPress={() => openDecision(group.decisionId)} />
     </Card>)}
-    <Sheet visible={adding} title="Add post-decision task" close={() => { if (!busy) setAdding(false); }}>
-      <Heading>Which saved decision?</Heading>
-      {data.decisions.length ? <View style={s.wrap}>{data.decisions.map(d => <Chip key={d.id} label={d.title} selected={decisionId === d.id} onPress={() => { if (!busy) setDecisionId(d.id); }} />)}</View> : <Body>Save a decision first, then add its follow-ups here.</Body>}
-      <Field label="Follow-up *" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} placeholder="e.g. Contact the chosen supplier" />
+    <Heading>Your ongoing task list{activeGroups.length > 0 && <Text style={goalTitle}> ({activeGroups.length})</Text>}</Heading>
+    {followups.loading && <ActivityIndicator accessibilityLabel="Loading follow-ups" color={theme.teal} />}
+    {followups.error ? <><Notice error>{followups.error}</Notice><Button secondary label="Try again" onPress={followups.refresh} /></> : null}
+    {plans.error ? <><Notice error>{plans.error}</Notice><Button secondary label="Reload plan details" onPress={plans.refresh} /></> : null}
+    {!adding && error ? <Notice error>{error}</Notice> : null}
+    {activeGroups.map(renderGroup)}
+    {!followups.loading && !followups.error && !activeGroups.length && <Empty icon="check"
+      title={followups.data.length ? 'All caught up' : 'No actions yet'}
+      text={followups.data.length ? 'Every plan is done.' : 'Add a decision plan to see its next steps here.'} />}
+    {finishedGroups.length > 0 && <Button secondary label={showCompleted ? 'Hide completed actions' : `Show completed actions (${finishedGroups.length})`}
+      onPress={() => setShowCompleted(value => !value)} />}
+    {showCompleted && finishedGroups.map(renderGroup)}
+    {/* Steps are normally added from their goal; this covers saved decisions with no ongoing goal here. */}
+    {!activeGroups.length && data.decisions.length > 0 && <Button secondary icon="plus" label="Add a step to a saved decision" onPress={() => openAdd('', '')} />}
+    <Sheet visible={adding} title={addingFor ? `Add a step to ${addingFor} process` : 'Add a step'} close={() => { if (!busy) setAdding(false); }}>
+      {!addingFor && <><Heading>Which saved decision?</Heading>
+      {data.decisions.length ? <View style={s.wrap}>{data.decisions.map(d => <Chip key={d.id} label={d.title} selected={decisionId === d.id} onPress={() => { if (!busy) setDecisionId(d.id); }} />)}</View> : <Body>Save a decision first, then add its steps here.</Body>}</>}
+      <Field label="Step *" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} placeholder="e.g. Contact the chosen supplier" />
       <Field label="Due date *" value={dueDate} onChangeText={setDueDate} maxLength={10} editable={!busy} placeholder="YYYY-MM-DD" />
       <Field label="Notes" value={notes} onChangeText={setNotes} maxLength={2000} multiline editable={!busy} />
       {error ? <Notice error>{error}</Notice> : null}
-      <Button label="Save follow-up" busy={busy} disabled={!decisionId || !title.trim()} onPress={save} />
+      <Button label="Save step" busy={busy} disabled={!decisionId || !title.trim()} onPress={save} />
     </Sheet>
   </Page>;
 }
