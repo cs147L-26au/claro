@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { generateOnboardingTurn, validateOnboardingRequest, validateOnboardingResult } from '../server/onboarding.mjs';
 import { createApi } from '../server/index.mjs';
-import { guidedPlan, splitGoals } from '../src/lib/onboarding.ts';
+import { aboutReplies, businessPriorityContext, greeting, guidedPlan, splitGoals } from '../src/lib/onboarding.ts';
 import { profileFromRow, profileToRow } from '../src/lib/business-data.ts';
 import { defaultFactors } from '../src/lib/model.ts';
 
@@ -13,6 +13,35 @@ const input = { business: { name: 'Corner Bean', ownerName: 'Maya', industry: 'C
   messages: [{ role: 'assistant', content: 'What does Corner Bean do?' }, { role: 'user', content: 'A neighbourhood café.' }] };
 const question = { reply: 'Got it. What are your goals?', quickReplies: ['Grow sales'], planReady: false, plan: { summary: '', goals: [], factors: [{ id: 'cost', weight: 50, reason: '' }, { id: 'quality', weight: 50, reason: '' }] } };
 const draft = { reply: 'Here is a draft.', quickReplies: [], planReady: true, plan: { summary: 'Focus on regulars.', goals: ['Grow weekday sales'], factors: [{ id: 'cost', weight: 30, reason: 'Budget is tight.' }, { id: 'quality', weight: 70, reason: 'Coffee quality is the brand.' }] } };
+
+test('the first onboarding question and suggestions follow the industry from step one', () => {
+  const business = { name: 'Claro', ownerName: 'Jessica', industry: '', stage: 'Growing', onboardedAt: '', plan: null };
+  for (const [industry, expected] of [['Café or restaurant', /food or drinks/], ['Retail shop', /shop sell/],
+    ['Services', /services do you offer/], ['Online store', /sell online/], ['Trades', /trade work/]]) {
+    const profile = { ...business, industry };
+    assert.match(greeting(profile), expected);
+    assert.ok(greeting(profile).includes(industry));
+    assert.equal(aboutReplies(profile).length, 3);
+    if (industry !== 'Café or restaurant') assert.ok(aboutReplies(profile).every(reply => !/café|restaurant/.test(reply)));
+  }
+  const custom = { ...business, industry: 'AI software' };
+  assert.equal(aboutReplies(custom)[0], 'We specialize in AI software');
+  assert.match(greeting(custom), /AI software/);
+  assert.deepEqual(aboutReplies({ ...business, industry: ' Other ' }), aboutReplies(business));
+  assert.equal(aboutReplies({ ...business, industry: ' services ' })[0], 'We help individuals');
+});
+
+test('priority suggestions use the owner’s explanation first and the saved business plan when revisited', () => {
+  const business = { name: 'Corner Bean', ownerName: 'Maya', industry: 'Café or restaurant', stage: 'Growing', onboardedAt: '',
+    plan: { summary: 'Serve our neighborhood with quality coffee.', goals: ['Build regular customers'] } };
+  const first = businessPriorityContext(business, ['I sell coffee to commuters and need reliable early deliveries.']);
+  assert.match(first, /reliable early deliveries/);
+  assert.match(first, /Industry: Café or restaurant/);
+  assert.doesNotMatch(first, /Build regular customers/);
+  const revisit = businessPriorityContext(business);
+  assert.match(revisit, /quality coffee/); assert.match(revisit, /Build regular customers/);
+  assert.ok(businessPriorityContext(business, ['x'.repeat(3000)]).length <= 2000);
+});
 
 test('onboarding requests need a business, a conversation ending with the owner, and valid factors', () => {
   assert.doesNotThrow(() => validateOnboardingRequest(input));

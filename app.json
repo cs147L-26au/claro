@@ -23,6 +23,11 @@
     },
     "plugins": [
       "expo-router",
+      ["expo-audio", {
+        "microphonePermission": "Allow Claro to record your spoken answers so you can review them as text.",
+        "enableBackgroundRecording": false,
+        "enableBackgroundPlayback": false
+      }],
       [
         "expo-splash-screen",
         {

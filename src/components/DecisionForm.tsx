@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Body, Button, Chip, Field, Heading, Notice, Page, s } from './ui';
+import { Button, Chip, Field, Heading, Notice, Page, s } from './ui';
 import { Decision, uid, validDate } from '../lib/model';
 import { useStore } from '../lib/store';
 
@@ -30,14 +30,14 @@ export function DecisionForm({ decision, initialTitle = '', initialChoice = '', 
     finally { setBusy(false); }
   }
   return <Page title={decision ? 'Edit decision' : 'Store a decision'} back>
-    <View style={{ gap: 6 }}><Heading>Remember the choice. Keep the why.</Heading><Body>A few details now make it easier to reflect later.</Body></View>
-    <Field label="Decision title *" placeholder="e.g. Choose our coffee supplier" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} />
+    <View style={{ gap: 6 }}><Heading>Remember the choice. Keep the why.</Heading></View>
+    <Field label="Decision title *"  value={title} onChangeText={setTitle} maxLength={120} editable={!busy} />
     <View style={{ gap: 10 }}><Text style={s.label}>Category</Text><View style={s.wrap}>{['Business', 'Suppliers', 'Budget', 'Team', 'Other'].map(c => <Chip key={c} label={c} selected={c === category} onPress={() => !busy && setCategory(c)} />)}</View></View>
-    <Field label="What did you choose? *" placeholder="The option you’re moving forward with" value={choice} onChangeText={setChoice} maxLength={300} editable={!busy} />
-    <Field label="Why this choice?" placeholder="What mattered most? What tradeoffs did you make?" multiline value={notes} onChangeText={setNotes} maxLength={3000} editable={!busy} />
-    <Field label="Other options you considered" placeholder="One option per line (optional)" multiline value={alternatives} onChangeText={setAlternatives} maxLength={1500} editable={!busy} />
-    <Field label="Review date (optional)" placeholder="YYYY-MM-DD" value={reviewDate} onChangeText={setReviewDate} maxLength={10} autoCapitalize="none" editable={!busy} />
-    <Body>The review date appears on your Home screen. No push notification is scheduled.</Body>
+    <Field label="What did you choose? *"  value={choice} onChangeText={setChoice} maxLength={300} editable={!busy} />
+    <Field label="Why this choice?"  multiline value={notes} onChangeText={setNotes} maxLength={3000} editable={!busy} />
+    <Field label="Other options you considered"  multiline value={alternatives} onChangeText={setAlternatives} maxLength={1500} editable={!busy} />
+    <Field label="Review date (optional)"  value={reviewDate} onChangeText={setReviewDate} maxLength={10} autoCapitalize="none" editable={!busy} />
+
     <Notice>{decision ? 'The original priority snapshot will be preserved.' : 'Your current priorities will be saved with this decision, so you can see what mattered at the time.'}</Notice>
     {error ? <Notice error>{error}</Notice> : null}
     <Button label={decision ? 'Save changes' : 'Save decision'} icon="check" busy={busy} onPress={submit} />

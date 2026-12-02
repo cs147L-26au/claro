@@ -27,7 +27,8 @@ export function PlanDiscussion({ plan, title, description, deadline, priorities 
       title, description, deadline, priorities: priorities.map(({ name, weight }) => ({ name, weight })),
       recommendation: plan.recommendation.name, headline: plan.recommendation.headline, reason: plan.recommendation.reason,
       tradeoff: plan.recommendation.tradeoff, assumptions: plan.assumptions, scheduleReason: plan.scheduleReason,
-      days: plan.days.map(({ day, actions }) => ({ day, actions: actions.map(({ title, details }) => ({ title, details })) })),
+      durationDays: plan.durationDays,
+      days: plan.days.map(({ day, endDay, actions }) => ({ day, endDay, actions: actions.map(({ title, details, effort, waiting }) => ({ title, details, effort, waiting })) })),
     });
     const timer = setTimeout(() => controller.abort(), 40000);
     try {
@@ -52,7 +53,7 @@ export function PlanDiscussion({ plan, title, description, deadline, priorities 
       <Body>{lastAnswer.content}</Body>
     </View>}
     <View style={s.row}>
-      <TextInput accessibilityLabel="Ask about this plan" placeholder={lastAnswer ? 'Ask a follow-up…' : 'Ask about this plan…'}
+      <TextInput accessibilityLabel="Ask about this plan"
         multiline value={draft} onChangeText={setDraft} maxLength={2000} editable={!busy}
         style={[s.input, { flex: 1, maxHeight: 110 }]} />
       {busy ? <ActivityIndicator accessibilityLabel="Waiting for Claro" color={theme.teal} /> :

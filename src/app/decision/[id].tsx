@@ -1,7 +1,8 @@
+import { PriorityChart } from '../../components/PriorityChart';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Body, Button, Card, Chip, Empty, Heading, Notice, Page, s, theme } from '../../components/ui';
+import { Body, Button, Card, Chip, Empty, Heading, Notice, Page, s } from '../../components/ui';
 import { useStore } from '../../lib/store';
 import { dateLabel } from '../../lib/model';
 export default function DecisionDetail() {
@@ -9,7 +10,7 @@ export default function DecisionDetail() {
   const { data, save } = useStore();
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const d = data.decisions.find(x => x.id === id);
-  if (!d) return <Page title="Decision" back><Empty title="Decision not found" text="Return to your decision set to find a saved choice." /><Button label="View decisions" onPress={() => router.replace('/decisions')} /></Page>;
+  if (!d) return <Page title="Decision" back><Empty title="Decision not found"  /><Button label="View decisions" onPress={() => router.replace('/decisions')} /></Page>;
   async function archive() {
     setBusy(true); setError('');
     try { await save(state => ({ ...state, decisions: state.decisions.map(x => x.id === id ? { ...x, status: x.status === 'active' ? 'archived' : 'active', updatedAt: new Date().toISOString() } : x) })); }
@@ -22,7 +23,7 @@ export default function DecisionDetail() {
     <Card soft><Text style={s.label}>YOUR CHOICE</Text><Text style={[s.heading, { fontSize: 23 }]}>{d.choice}</Text></Card>
     <View style={{ gap: 8 }}><Heading>Why you chose it</Heading><Body>{d.notes || 'No notes added yet. You can add your reasoning by editing this decision.'}</Body></View>
     {d.alternatives.length > 0 && <Card><Text style={s.title}>Other options considered</Text>{d.alternatives.map((a, i) => <Body key={i}>• {a}</Body>)}</Card>}
-    <Card><Text style={s.title}>What mattered at the time</Text><Body>These are the priorities saved with this decision.</Body>{d.priorities.map(f => <View key={f.id} style={s.row}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: f.color }} /><Text style={[s.label, { flex: 1 }]}>{f.name}</Text><Text style={[s.label, { color: theme.teal }]}>{f.weight}/100</Text></View>)}</Card>
+    <Card><Text style={s.title}>What mattered at the time</Text><PriorityChart factors={d.priorities} compact /></Card>
     <Card><Text style={s.title}>A moment to revisit</Text><Body>{d.reviewDate ? dateLabel(d.reviewDate) : 'No review date set'}</Body><Text style={s.small}>Saved {new Date(d.createdAt).toLocaleDateString()} · Updated {new Date(d.updatedAt).toLocaleDateString()}</Text></Card>
     {error ? <Notice error>{error}</Notice> : null}
     <Button label="Edit decision" icon="edit" disabled={busy} onPress={() => router.push({ pathname: '/decision/edit', params: { id: d.id } })} />

@@ -37,7 +37,7 @@ export default function Account() {
   }
   return <Page title="Account" back>
     <Heading>Your business, together.</Heading>
-    <Card><Body>{session?.user.email || 'Signed in'}</Body><Body>Your tasks, decisions, and priorities are saved securely to this Supabase account.</Body>
+    <Card><Body>{session?.user.email || 'Signed in'}</Body>
       <Body>{store.data.tasks.length} tasks · {store.data.decisions.length} decisions</Body>
       <Button secondary label="Refresh account data" busy={store.refreshing} disabled={busy} onPress={store.refresh} />
     </Card>

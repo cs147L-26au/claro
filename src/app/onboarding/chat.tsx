@@ -4,13 +4,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
 import { Brand, Button, Chip, Icon, IconButton, Notice, s, theme } from '../../components/ui';
 import { PrioritySliders } from '../../components/PrioritySliders';
+import { VoiceInput } from '../../components/VoiceInput';
 import { useStore } from '../../lib/store';
 import { useBusiness } from '../../lib/business';
 import type { BusinessProfile as Business } from '../../lib/business-data';
 import { setImportance, uid } from '../../lib/model';
 import { saveUniversalPriorities } from '../../lib/priorities';
-import { onboardingTurn } from '../../lib/ai';
-import { aboutReplies, greeting, guidedPlan, guidedQuestions, PlanDraft, Topic } from '../../lib/onboarding';
+import { onboardingTurn, suggestPriorities } from '../../lib/ai';
+import type { Suggestion } from '../../lib/ai';
+import { aboutReplies, businessPriorityContext, greeting, guidedPlan, guidedQuestions, PlanDraft, Topic } from '../../lib/onboarding';
+import type { Factor } from '../../lib/model';
 
 type Msg = { id: string; role: 'user' | 'assistant'; content: string; quickReplies?: string[]; topic?: Topic };
 
@@ -34,6 +37,14 @@ export default function OnboardingChat() {
   const [plan, setPlan] = useState<PlanDraft | null>(() => business?.plan ? { summary: business.plan.summary, goals: business.plan.goals, factors: data.factors, reasons: {} } : null);
   const [planAfter, setPlanAfter] = useState(() => messages[0]?.id ?? '');
   const [input, setInput] = useState('');
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceHint, setVoiceHint] = useState('');
+  const [startingFactors, setStartingFactors] = useState<Factor[] | null>(null);
+  const [startingSuggestion, setStartingSuggestion] = useState<Suggestion | null>(null);
+  const [startingAfter, setStartingAfter] = useState('');
+  const [findingBalance, setFindingBalance] = useState(false);
+  const [balanceError, setBalanceError] = useState('');
+  const balanceAttempted = useRef(false);
   const [mode, setMode] = useState<'ai' | 'guided'>('ai');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -41,7 +52,19 @@ export default function OnboardingChat() {
   const [saveError, setSaveError] = useState('');
   const requestId = useRef(0);
   const scroll = useRef<ScrollViewInstance>(null);
-  useEffect(() => () => { requestId.current++; }, []);
+  useEffect(() => {
+    // Fast Refresh reruns this effect while preserving state. Its cleanup
+    // invalidates pending replies, so also release their loading state.
+    if (busy) setError('The chat was interrupted. Please try again to continue.');
+    setBusy(false);
+    setFindingBalance(false);
+    return () => { requestId.current++; };
+  }, []);
+  // Step-one edits can arrive after this route mounts. Refresh the opening only
+  // until the owner starts chatting, preserving any conversation already underway.
+  useEffect(() => {
+    if (business && !revisit) setMessages(current => current.some(m => m.role === 'user') ? current : opening(business));
+  }, [business?.name, business?.ownerName, business?.industry, business?.stage, revisit]);
   // The tabs only unlock once the saved profile reaches the route guard, so navigate after that, not before.
   useEffect(() => { if (finished && !needsOnboarding) router.replace('/'); }, [finished, needsOnboarding]);
   useEffect(() => { const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 60); return () => clearTimeout(t); }, [messages.length, busy, error]);
@@ -55,7 +78,7 @@ export default function OnboardingChat() {
     if (next && !plan) { setMessages([...history, reply(next.ask, { topic: next.topic, quickReplies: next.quickReplies })]); return; }
     if (!plan) {
       const msg = reply('Here’s a first draft, built from your own words. Make it yours: reword or add goals, and slide the priorities until they feel right. Save when you’re happy.');
-      setPlan(guidedPlan(biz, answers, data.factors)); setPlanAfter(msg.id); setMessages([...history, msg]); return;
+      setPlan(guidedPlan(biz, answers, startingFactors || data.factors)); setPlanAfter(msg.id); setMessages([...history, msg]); return;
     }
     setMessages([...history, reply('Noted. Without AI connected I can’t rewrite the draft for you, but you can edit any part of it directly, then save.')]);
   }
@@ -63,7 +86,21 @@ export default function OnboardingChat() {
     const request = ++requestId.current;
     setBusy(true); setError('');
     try {
-      const base = plan?.factors ?? data.factors;
+      let base = plan?.factors ?? startingFactors ?? data.factors;
+      // The first balance is requested only after the owner explains the business.
+      // These remain editable suggestions until they explicitly save their plan.
+      if (!biz.plan?.summary && !plan && !balanceAttempted.current && history.some(m => m.role === 'user')) {
+        balanceAttempted.current = true; setFindingBalance(true); setBalanceError('');
+        try {
+          const suggestion = await suggestPriorities(businessPriorityContext(biz, history.filter(m => m.role === 'user').map(m => m.content)), base);
+          if (request !== requestId.current) return;
+          base = base.map(f => ({ ...f, weight: suggestion.factors.find(proposed => proposed.id === f.id)!.weight }));
+          setStartingFactors(base); setStartingSuggestion(suggestion); setStartingAfter(history.at(-1)!.id);
+        } catch (e) {
+          if (request !== requestId.current) return;
+          setBalanceError('We couldn’t suggest your starting balance yet. You can keep chatting and adjust priorities in your draft plan.');
+        } finally { if (request === requestId.current) setFindingBalance(false); }
+      }
       const result = await onboardingTurn(biz, history.map(({ role, content }) => ({ role, content })), base, plan && { summary: plan.summary, goals: plan.goals.filter(g => g.trim()) });
       if (request !== requestId.current) return;
       const msg = reply(result.reply, { quickReplies: result.quickReplies });
@@ -81,7 +118,9 @@ export default function OnboardingChat() {
   }
   function send(text = input) {
     const content = text.trim();
-    if (!content || busy) return;
+    if (!content || busy || saving || voiceActive) return;
+    if (content.length > 1500) { setVoiceHint('Please shorten your message to 1,500 characters before sending.'); return; }
+    setVoiceHint('');
     const history = [...messages, { id: uid(), role: 'user' as const, content }];
     setMessages(history); setInput(''); setError('');
     if (mode === 'guided') guidedTurn(history); else aiTurn(history);
@@ -89,6 +128,7 @@ export default function OnboardingChat() {
   function switchToGuided() { setMode('guided'); setError(''); guidedTurn(messages); }
 
   async function finish(withPlan: boolean) {
+    if (voiceActive) return;
     const goals = plan?.goals.map(g => g.trim()).filter(Boolean) ?? [];
     if (withPlan && !goals.length) { setSaveError('Add at least one goal before saving your plan.'); return; }
     setSaving(true); setSaveError('');
@@ -107,10 +147,10 @@ export default function OnboardingChat() {
       <View style={[s.header, { paddingVertical: 12 }]}>
         <Brand />
         {revisit ? <IconButton name="close" label="Close without saving" onPress={() => router.canGoBack() ? router.back() : router.replace('/')} />
-          : <Pressable accessibilityRole="button" onPress={() => finish(false)} disabled={saving} style={{ padding: 10 }}><Text style={[s.label, { color: theme.muted }]}>Finish later</Text></Pressable>}
+          : <Pressable accessibilityRole="button" onPress={() => finish(false)} disabled={saving || voiceActive} style={{ padding: 10, opacity: voiceActive ? 0.4 : 1 }}><Text style={[s.label, { color: theme.ink }]}>Finish later</Text></Pressable>}
       </View>
       <View style={c.progressWrap}>
-        <Text style={s.small}>{plan ? 'Draft plan ready · edit it, then save' : `Getting to know ${biz.name}`}</Text>
+
         <View style={c.track}><View style={[c.fill, { width: `${plan ? 100 : Math.min(90, 10 + userAnswers * 20)}%` }]} /></View>
       </View>
       <ScrollView ref={scroll} contentContainerStyle={[s.page, { gap: 12 }]} keyboardShouldPersistTaps="handled">
@@ -119,25 +159,37 @@ export default function OnboardingChat() {
             <Text style={[c.text, m.role === 'user' && { color: 'white' }]}>{m.content}</Text>
           </View>
           {plan && m.id === planAfter && <PlanCard plan={plan} onChange={p => { setPlan(p); setSaveError(''); }} />}
+          {!plan && startingFactors && startingSuggestion && m.id === startingAfter && <View style={{ gap: 10 }}>
+            <Text style={s.heading}>Find your balance</Text>
+            <Text style={s.body}>{startingSuggestion.summary}</Text>
+            <PrioritySliders title={biz.name} factors={startingFactors} disabled={busy || saving}
+              onChange={(id, value) => setStartingFactors(current => current && setImportance(current, id, value))} />
+
+          </View>}
         </React.Fragment>)}
-        {busy && <View style={[c.bubble, c.bot, s.row]}><ActivityIndicator color={theme.teal} /><Text style={c.text}>Claro is thinking…</Text></View>}
+        {busy && <View style={[c.bubble, c.bot, s.row]}><ActivityIndicator color={theme.teal} /><Text style={c.text}>{findingBalance ? 'Finding your starting balance…' : 'Claro is thinking…'}</Text></View>}
+        {!!balanceError && !plan && <Notice>{balanceError}</Notice>}
         {error ? <View style={{ gap: 10 }}><Notice error>{error}</Notice>
           <Button secondary label="Try again" onPress={() => aiTurn(messages)} />
           <Button secondary label="Continue with guided questions" onPress={switchToGuided} /></View> : null}
-        {!busy && !error && last?.role === 'assistant' && !!last.quickReplies?.length && <View style={s.wrap}>{last.quickReplies.map(q => <Chip key={q} label={q} onPress={() => send(q)} />)}</View>}
+        {!busy && !saving && !voiceActive && !error && last?.role === 'assistant' && !!last.quickReplies?.length && <View style={s.wrap}>{last.quickReplies.map(q => <Chip key={q} label={q} onPress={() => send(q)} />)}</View>}
         {plan && <View style={{ gap: 10, marginTop: 8 }}>
           {saveError ? <Notice error>{saveError}</Notice> : null}
-          <Button label={revisit ? 'Save updated plan' : 'Save our plan & continue'} icon="check" busy={saving} onPress={() => finish(true)} />
-          <Text style={[s.small, { textAlign: 'center' }]}>Saving also sets your account’s priorities. You can change either any time.</Text>
+          <Button label={revisit ? 'Save updated plan' : 'Save our plan & continue'} icon="check" busy={saving} disabled={voiceActive} onPress={() => finish(true)} />
+
         </View>}
       </ScrollView>
+      <VoiceInput key={messages.length} disabled={busy || saving} onActiveChange={setVoiceActive} onTranscript={text => {
+        setInput(previous => previous.trim() ? `${previous.trim()} ${text}` : text);
+        setVoiceHint('Review your transcript, then tap Send.');
+      }} />
+      {!!voiceHint && <Text accessibilityLiveRegion="polite" style={[s.small, { paddingHorizontal: 24, paddingTop: 6 }]}>{input.length > 1500 ? 'Please shorten your message to 1,500 characters before sending.' : voiceHint}</Text>}
       <View style={c.composer}>
-        <TextInput style={[s.input, { flex: 1, maxHeight: 120 }]} value={input} onChangeText={setInput} placeholder={plan ? 'Ask Claro to change something…' : 'Type your answer…'} placeholderTextColor="#858A81"
-          multiline maxLength={1500} editable={!busy && !saving} accessibilityLabel="Your message" returnKeyType="send" submitBehavior="submit" onSubmitEditing={() => send()}
+        <TextInput style={[s.input, { flex: 1, maxHeight: 120 }]} value={input} onChangeText={setInput}
+          multiline maxLength={Math.max(1500, input.length)} editable={!busy && !saving && !voiceActive} accessibilityLabel="Your message" returnKeyType="send" submitBehavior="submit" onSubmitEditing={() => send()}
           onKeyPress={e => { const ev = e.nativeEvent as { key: string; shiftKey?: boolean }; if (Platform.OS === 'web' && ev.key === 'Enter' && !ev.shiftKey) { e.preventDefault(); send(); } }} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!input.trim() || busy} onPress={() => send()} style={[c.send, (!input.trim() || busy) && { opacity: 0.4 }]}><Icon name="arrow" color="white" /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!input.trim() || input.length > 1500 || busy || saving || voiceActive} onPress={() => send()} style={[c.send, (!input.trim() || input.length > 1500 || busy || saving || voiceActive) && { opacity: 0.4 }]}><Icon name="arrow" color="white" /></Pressable>
       </View>
-      <Text style={[s.small, { textAlign: 'center', paddingHorizontal: 24, paddingBottom: 6 }]}>{mode === 'ai' ? 'Your chat replies are sent to Claro’s AI service. Your tasks and decisions aren’t sent.' : 'Guided mode: nothing leaves this device.'}</Text>
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
@@ -147,12 +199,12 @@ function PlanCard({ plan, onChange }: { plan: PlanDraft; onChange: (plan: PlanDr
   const explained = plan.factors.find(f => f.id === why);
   const setGoal = (i: number, value: string) => onChange({ ...plan, goals: plan.goals.map((g, j) => j === i ? value : g) });
   return <View style={[s.card, { gap: 14, borderColor: theme.teal }]}>
-    <View style={s.row}><Icon name="layers" /><Text style={[s.heading, { flex: 1, fontSize: 19 }]}>Our draft plan</Text><Text style={s.small}>Tap to edit</Text></View>
+    <View style={s.row}><Icon name="layers" /><Text style={[s.heading, { flex: 1, fontSize: 19 }]}>Our draft plan</Text></View>
     <View style={{ gap: 6 }}><Text style={s.label}>Direction</Text>
-      <TextInput accessibilityLabel="Plan summary" multiline maxLength={1200} value={plan.summary} onChangeText={summary => onChange({ ...plan, summary })} style={[s.input, { minHeight: 72, textAlignVertical: 'top' }]} placeholder="Where is the business heading?" placeholderTextColor="#858A81" /></View>
+      <TextInput accessibilityLabel="Plan summary" multiline maxLength={1200} value={plan.summary} onChangeText={summary => onChange({ ...plan, summary })} style={[s.input, { minHeight: 72, textAlignVertical: 'top' }]}   /></View>
     <View style={{ gap: 8 }}><Text style={s.label}>Goals</Text>
       {plan.goals.map((g, i) => <View key={i} style={s.row}>
-        <TextInput accessibilityLabel={`Goal ${i + 1}`} value={g} maxLength={200} onChangeText={v => setGoal(i, v)} style={[s.input, { flex: 1, minHeight: 46, padding: 11 }]} placeholder="A goal in your words" placeholderTextColor="#858A81" />
+        <TextInput accessibilityLabel={`Goal ${i + 1}`} value={g} maxLength={200} onChangeText={v => setGoal(i, v)} style={[s.input, { flex: 1, minHeight: 46, padding: 11 }]}   />
         <IconButton name="close" label={`Remove goal ${i + 1}`} disabled={plan.goals.length <= 1} onPress={() => onChange({ ...plan, goals: plan.goals.filter((_, j) => j !== i) })} />
       </View>)}
       {plan.goals.length < 6 && <Pressable accessibilityRole="button" onPress={() => onChange({ ...plan, goals: [...plan.goals, ''] })} style={[s.row, { paddingVertical: 6 }]}><Icon name="plus" size={18} /><Text style={[s.label, { color: theme.teal }]}>Add a goal</Text></Pressable>}

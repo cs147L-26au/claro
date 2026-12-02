@@ -2,14 +2,15 @@ import type { Factor } from './model.ts';
 import { validDate } from './model.ts';
 
 export type PlanResource = { label: string; kind: 'link' | 'email' | 'phone' | 'text'; value: string; sourceUrl: string };
-export type PlanAction = { title: string; details: string; resources: PlanResource[] };
-export type PlanDay = { day: number; actions: PlanAction[] };
+export type PlanAction = { title: string; details: string; resources: PlanResource[]; effort?: string; waiting?: string };
+export type PlanDay = { day: number; endDay?: number; actions: PlanAction[] };
 export type PlanSource = { title: string; url: string };
 export type PlanRecommendation = {
   name: string; headline: string; reason: string; tradeoff: string; website: string;
   contacts: PlanResource[]; specs: { label: string; value: string; sourceUrl: string }[];
 };
 export type ReadyDecisionPlan = {
+  scheduleVersion?: 2;
   status: 'ready'; questions: string[]; recommendation: PlanRecommendation;
   durationDays: number; scheduleReason: string; days: PlanDay[]; sources: PlanSource[]; assumptions: string[];
 };
@@ -73,8 +74,10 @@ export function parseDecisionPlan(value: unknown): DecisionPlan {
     return { status: 'needs_info', questions: list(plan.questions, 1, 3).map(item => text(item, 240)),
       recommendation: null, durationDays: 0, scheduleReason, days: [], sources, assumptions };
   }
+  const flexible = plan.scheduleVersion === 2;
+  if (plan.scheduleVersion !== undefined && !flexible) throw invalid();
   if (plan.status !== 'ready' || !Number.isInteger(plan.durationDays) || (plan.durationDays as number) < 1 ||
-      (plan.durationDays as number) > 30 || !sources.length || !Array.isArray(plan.questions) || plan.questions.length) throw invalid();
+      (plan.durationDays as number) > (flexible ? 90 : 30) || !sources.length || !Array.isArray(plan.questions) || plan.questions.length) throw invalid();
   const rec = object(plan.recommendation);
   const recommendation: PlanRecommendation = {
     name: text(rec.name, 120), headline: text(rec.headline, 180), reason: text(rec.reason, 700),
@@ -85,27 +88,38 @@ export function parseDecisionPlan(value: unknown): DecisionPlan {
     }),
   };
   const durationDays = plan.durationDays as number;
-  const days = list(plan.days, durationDays, durationDays).map((value, index) => {
+  let previousDay = 0;
+  let latestEnd = 0;
+  let actionCount = 0;
+  const days = list(plan.days, flexible ? 1 : durationDays, flexible ? 6 : durationDays).map((value, index) => {
     const day = object(value);
-    if (day.day !== index + 1) throw invalid();
-    return { day: index + 1, actions: list(day.actions, 1, 2).map(value => {
+    const start = day.day as number;
+    const end = flexible ? day.endDay as number : start;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start <= previousDay || end < start || end > durationDays ||
+        (!flexible && start !== index + 1) || (index === 0 && start !== 1)) throw invalid();
+    previousDay = start; latestEnd = Math.max(latestEnd, end);
+    return { day: start, ...(flexible ? { endDay: end } : {}), actions: list(day.actions, 1, 2).map(value => {
       const action = object(value);
-      const parsed = { title: text(action.title, 120), details: text(action.details, 700), resources: list(action.resources, 0, 4).map(resource) };
+      actionCount++;
+      const parsed = { title: text(action.title, 120), details: text(action.details, 700), resources: list(action.resources, 0, 4).map(resource),
+        ...(flexible ? { effort: text(action.effort, 80), waiting: text(action.waiting, 240, true) } : {}) };
       if (planActionNotes(parsed).length > 2000) throw invalid();
       return parsed;
     }) };
   });
+  if (latestEnd !== durationDays || (flexible && actionCount > 8)) throw invalid();
   const known = new Set(sources.map(source => source.url));
   const resources = [...recommendation.contacts, ...days.flatMap(day => day.actions.flatMap(action => action.resources))];
   if (!known.has(recommendation.website) || recommendation.specs.some(spec => !known.has(spec.sourceUrl)) ||
       resources.some(item => (item.sourceUrl && !known.has(item.sourceUrl)) || (item.kind === 'link' && !known.has(item.value)))) throw invalid();
-  return { status: 'ready', questions: [], recommendation, durationDays, scheduleReason, days, sources, assumptions };
+  return { status: 'ready', ...(flexible ? { scheduleVersion: 2 as const } : {}), questions: [], recommendation, durationDays, scheduleReason, days, sources, assumptions };
 }
 
 /** The entire action detail/resources payload is kept on its calendar item. */
 export function planActionNotes(action: PlanAction): string {
   const resources = action.resources.map(item => `${item.label}: ${item.value}${item.sourceUrl && item.sourceUrl !== item.value ? `\nSource: ${item.sourceUrl}` : ''}`);
-  return action.details + (resources.length ? `\n\n${resources.join('\n\n')}` : '');
+  return action.details + (action.effort ? `\n\nEstimated effort: ${action.effort}` : '') +
+    (action.waiting ? `\n\nWaiting: ${action.waiting}` : '') + (resources.length ? `\n\n${resources.join('\n\n')}` : '');
 }
 
 /** Date-only arithmetic is independent of daylight-saving time and host timezone. */

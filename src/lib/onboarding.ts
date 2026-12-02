@@ -5,11 +5,57 @@ import type { BusinessProfile as Business } from './business-data.ts';
 export type Topic = 'about' | 'goals' | 'challenge' | 'values';
 export type PlanDraft = { summary: string; goals: string[]; factors: Factor[]; reasons: Record<string, string> };
 
+const industryOpenings: Record<string, { question: string; replies: string[] }> = {
+  'café or restaurant': {
+    question: 'What food or drinks do you offer, and who do you usually serve?',
+    replies: ['We run a café', 'We run a restaurant', 'We offer takeaway or catering'],
+  },
+  'retail shop': {
+    question: 'What does your shop sell, and who typically shops with you?',
+    replies: ['We sell everyday essentials', 'We sell specialty products', 'We sell handmade goods'],
+  },
+  services: {
+    question: 'What services do you offer, and who do you help?',
+    replies: ['We help individuals', 'We work with businesses', 'We serve both'],
+  },
+  'online store': {
+    question: 'What do you sell online, and who are you hoping to reach?',
+    replies: ['We sell physical products online', 'We sell digital products', 'We offer online services'],
+  },
+  trades: {
+    question: 'What kind of trade work do you do, and who are your clients?',
+    replies: ['We help homeowners', 'We work on commercial projects', 'We serve both'],
+  },
+};
+function industryOpening(business: Business) {
+  return industryOpenings[business.industry.trim().toLowerCase()];
+}
 export function greeting(business: Business) {
   const hi = business.ownerName ? `Hi ${business.ownerName}!` : 'Hi!';
-  return `${hi} I’m Claro. Let’s shape a plan for ${business.name} together. I’ll ask a few questions, draft something, and you edit it until it feels right. It’s your plan.\n\nTo start: what does ${business.name} do, and who are your customers?`;
+  const industry = business.industry.trim();
+  const context = industry && industry.toLowerCase() !== 'other' ? `You selected “${industry}” for ${business.name}. ` : '';
+  const question = industryOpening(business)?.question || `What does ${business.name} offer, and who are your customers?`;
+  return `${hi} I’m Claro. Let’s shape a plan for ${business.name} together. I’ll ask a few questions, draft something, and you edit it until it feels right. It’s your plan.\n\n${context}${question}`;
 }
-export const aboutReplies = (business: Business) => business.industry ? [`We’re a ${business.industry.toLowerCase()}`] : [];
+export function aboutReplies(business: Business): string[] {
+  const opening = industryOpening(business);
+  if (opening) return [...opening.replies];
+  const industry = business.industry.trim();
+  return industry && industry.toLowerCase() !== 'other'
+    ? [`We specialize in ${industry}`, 'We serve individuals', 'We work with businesses']
+    : ['We sell products', 'We provide services', 'We’re still exploring'];
+}
+
+/** Context comes from what the owner has shared, never from other tasks or decisions. */
+export function businessPriorityContext(business: Business, answers: string[] = []): string {
+  const details = [
+    `Business: ${business.name}`, business.industry && `Industry: ${business.industry}`,
+    business.stage && `Stage: ${business.stage}`,
+    ...(answers.length ? answers.map(answer => answer.trim()).filter(Boolean)
+      : [business.plan?.summary || '', ...(business.plan?.goals || [])]),
+  ].filter(Boolean);
+  return details.join('\n').slice(0, 2000);
+}
 
 export const guidedQuestions: { topic: Exclude<Topic, 'about'>; ask: string; quickReplies: string[] }[] = [
   { topic: 'goals', ask: 'Thanks. What are the 1–3 goals you most want to reach in the next year? Put each on its own line or separate them with commas.', quickReplies: ['Grow sales', 'Get more regular customers', 'Free up my time'] },

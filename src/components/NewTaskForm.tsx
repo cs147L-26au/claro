@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Keyboard, Text } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { Body, Button, Field, Heading, Notice, Page, s } from './ui';
+import { Button, Field, Heading, Notice, Page, s } from './ui';
 import { TaskPriorityCard } from './TaskPriorityCard';
-import { DeadlineField, useDeadlineInput } from './DeadlineField';
+import { DeadlineField } from './DeadlineField';
+import { descriptionWithDeadline, noDeadline } from '../lib/deadline-selection';
 import { validateDecisionBrief } from '../lib/decision-ai';
 import { uid, validateFactors } from '../lib/model';
 import type { Factor } from '../lib/model';
@@ -21,7 +22,7 @@ export function NewTaskForm() {
   const [newId] = useState(uid);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const { text: dueDate, setText: setDueDate, result: deadline } = useDeadlineInput();
+  const [deadline, setDeadline] = useState(noDeadline);
   const [draft, setDraft] = useState<Factor[]>(() => data.factors.map(f => ({ ...f })));
   const [customized, setCustomized] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -42,9 +43,11 @@ export function NewTaskForm() {
   async function decide() {
     if (savingRef.current) return;
     setError('');
-    if (deadline.date === null) { setError(deadline.error); return; }
     let brief;
-    try { brief = validateDecisionBrief({ title, description, dueDate: deadline.date }); }
+    try {
+      validateDecisionBrief({ title, description, dueDate: deadline.end });
+      brief = validateDecisionBrief({ title, description: descriptionWithDeadline(description, deadline), dueDate: deadline.end });
+    }
     catch (e) { setError((e as Error).message); return; }
     if (!validateFactors(draft)) { setError('Keep 2–8 priorities rated from 0 to 100.'); return; }
     if (!session) { setError('Sign in again before saving your decision.'); return; }
@@ -76,11 +79,11 @@ export function NewTaskForm() {
 
   return <Page title="Add a task" back>
     <Heading>What are you deciding?</Heading>
-    <Body>Tell us your goals, options, and constraints.</Body>
-    <Field label="Decision name *" placeholder="e.g. Choose a coffee supplier" value={title} onChangeText={value => { setTitle(value); setError(''); }} maxLength={120} editable={!saving} />
-    <Field label="Description *" placeholder="What are your goals, choices, and constraints? e.g. I need reliable weekly deliveries for my café, within a $600 budget, without lowering coffee quality." multiline value={description} onChangeText={value => { setDescription(value); setError(''); }} maxLength={2000} editable={!saving} />
+
+    <Field label="Decision name *"  value={title} onChangeText={value => { setTitle(value); setError(''); }} maxLength={120} editable={!saving} />
+    <Field label="Description *"  multiline value={description} onChangeText={value => { setDescription(value); setError(''); }} maxLength={2000} editable={!saving} />
     <Text style={[s.small, { marginTop: -12 }]}>{description.length}/2,000</Text>
-    <DeadlineField value={dueDate} result={deadline} onChangeText={value => { setDueDate(value); setError(''); }} editable={!saving} />
+    <DeadlineField value={deadline} onChange={value => { setDeadline(value); setError(''); }} editable={!saving} />
     <Text style={s.label}>Your priorities</Text>
     {editing && <TaskPriorityCard factors={draft} title={title.trim() || 'This decision'} disabled={saving} universalFactors={data.factors}
       onChange={next => { setDraft(next); setCustomized(true); setError(''); }} />}

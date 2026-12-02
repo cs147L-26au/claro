@@ -6,8 +6,9 @@ import { generateDecisionPlan } from './decision-plan.mjs';
 import { discussPlan } from './plan-discussion.mjs';
 import { aiStatus } from './ai-provider.mjs';
 import { generateOnboardingTurn } from './onboarding.mjs';
+import { MAX_AUDIO_BYTES, transcribeRecording, validateRecording } from './transcription.mjs';
 
-export function createApi({ generate = generatePriorities, generateDecision = generateDecisionPriorities, generatePlan = generateDecisionPlan, onboard = generateOnboardingTurn, allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081,http://localhost:8082,http://localhost:8083,http://127.0.0.1:8081').split(',') } = {}) {
+export function createApi({ generate = generatePriorities, generateDecision = generateDecisionPriorities, generatePlan = generateDecisionPlan, onboard = generateOnboardingTurn, transcribe = transcribeRecording, allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081,http://localhost:8082,http://localhost:8083,http://127.0.0.1:8081').split(',') } = {}) {
   const requests = new Map();
   return http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
@@ -20,28 +21,39 @@ export function createApi({ generate = generatePriorities, generateDecision = ge
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     if (req.url === '/health' && req.method === 'GET') return send(200, { ok: true, ...aiStatus() });
-    const generateRequest = req.url === '/api/priorities' ? generate : req.url === '/api/decision-priorities' ? generateDecision : req.url === '/api/decision-plan' ? generatePlan : req.url === '/api/plan-discussion' ? discussPlan : req.url === '/api/onboarding' ? onboard : null;
+    const audio = req.url === '/api/transcription';
+    const generateRequest = audio ? transcribe : req.url === '/api/priorities' ? generate : req.url === '/api/decision-priorities' ? generateDecision : req.url === '/api/decision-plan' ? generatePlan : req.url === '/api/plan-discussion' ? discussPlan : req.url === '/api/onboarding' ? onboard : null;
     if (!generateRequest) return send(404, { error: 'Not found.' });
     if (req.method !== 'POST') return send(405, { error: 'Use POST.' });
-    if (!req.headers['content-type']?.startsWith('application/json')) return send(415, { error: 'Use application/json.' });
+    const contentType = req.headers['content-type'] || '';
+    if (!contentType.startsWith(audio ? 'multipart/form-data' : 'application/json')) return send(415, { error: audio ? 'Send a recording as multipart/form-data.' : 'Use application/json.' });
     const now = Date.now();
     for (const [ip, entry] of requests) if (entry.reset <= now) requests.delete(ip);
     // The onboarding chat gets its own per-minute budget so a conversation can't starve other AI features.
-    const ip = req.url === '/api/onboarding' ? `${req.socket.remoteAddress} onboarding` : req.socket.remoteAddress;
+    const ip = audio ? `${req.socket.remoteAddress} transcription` : req.url === '/api/onboarding' ? `${req.socket.remoteAddress} onboarding` : req.socket.remoteAddress;
     const entry = requests.get(ip) || { count: 0, reset: now + 60000 };
     if (++entry.count > (req.url === '/api/onboarding' ? 20 : 10)) { res.setHeader('Retry-After', '60'); return send(429, { error: 'Please wait a minute before asking again.' }); }
     requests.set(ip, entry);
     try {
       const chunks = []; let size = 0;
       // Decision context can contain thousands of multi-byte characters.
-      const bodyLimit = req.url === '/api/plan-discussion' ? 384000 : req.url === '/api/decision-plan' ? 49152 : req.url === '/api/onboarding' ? 65536 : 16384;
+      const bodyLimit = audio ? MAX_AUDIO_BYTES + 16384 : req.url === '/api/plan-discussion' ? 384000 : req.url === '/api/decision-plan' ? 49152 : req.url === '/api/onboarding' ? 65536 : 16384;
+      if (Number(req.headers['content-length']) > bodyLimit) throw new ApiError(413, 'The request is too large.');
       for await (const chunk of req) {
         size += chunk.length;
         if (size > bodyLimit) throw new ApiError(413, 'The request is too large.');
         chunks.push(chunk);
       }
       let body;
-      try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { throw new ApiError(400, 'Send valid JSON.'); }
+      if (audio) {
+        let form;
+        try { form = await new Response(Buffer.concat(chunks), { headers: { 'Content-Type': contentType } }).formData(); }
+        catch { throw new ApiError(400, 'Could not read the recording. Please try again.'); }
+        body = form.get('file');
+        validateRecording(body);
+      } else {
+        try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { throw new ApiError(400, 'Send valid JSON.'); }
+      }
       const controller = new AbortController();
       const cancel = () => { if (!res.writableEnded) controller.abort(); };
       res.once('close', cancel);

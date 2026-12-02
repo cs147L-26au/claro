@@ -5,6 +5,7 @@ import type { BusinessProfile } from './business-data';
 import { DecisionBrief, requestDecisionPriorities } from './decision-ai';
 import type { DecisionPlanInput } from './decision-plan';
 import { requestDecisionPlan } from './decision-plan-client';
+import { requestTranscription } from './transcription';
 export type Suggestion = { summary: string; factors: { id: string; weight: number; reason: string }[] };
 function apiUrl() {
   const configured = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
@@ -18,6 +19,12 @@ export function suggestDecisionPriorities(brief: DecisionBrief, signal?: AbortSi
 }
 export function generateTaskDecisionPlan(input: DecisionPlanInput, signal?: AbortSignal) {
   return requestDecisionPlan(apiUrl(), input, signal);
+}
+export async function transcribeVoiceMessage(uri: string, signal: AbortSignal) {
+  const file = Platform.OS === 'web'
+    ? await (await fetch(uri, { signal })).blob()
+    : { uri, name: 'message.m4a', type: 'audio/mp4' };
+  return requestTranscription(apiUrl(), file, signal);
 }
 export async function suggestPriorities(context: string, factors: Factor[]): Promise<Suggestion> {
   const controller = new AbortController();

@@ -34,6 +34,62 @@ const ready = () => ({
 const clarification = () => ({ status: 'needs_info', questions: ['What is the required brightness?'],
   recommendation: null, durationDays: 0, scheduleReason: '', days: [], assumptions: [] });
 
+const flexible = () => ({ ...ready(), scheduleVersion: 2, durationDays: 28,
+  days: [[1, 3], [7, 10], [24, 28]].map(([day, endDay]) => ({ day, endDay, actions: [{
+    ...ready().days[0].actions[0], effort: '30–45 minutes',
+    waiting: 'Allow 3–5 business days for a reply; follow up once if delayed.',
+  }] })),
+});
+
+test('flexible plans use a few work windows across multiple weeks with explicit effort and waiting', async () => {
+  const plan = await generateDecisionPlan(input, provider(flexible(), { inspect(request) {
+    const schema = request.response_format.json_schema.schema;
+    assert.equal(schema.properties.durationDays.maximum, 90);
+    assert.equal(schema.properties.days.maxItems, 6);
+    assert.ok(schema.properties.days.items.required.includes('endDay'));
+    assert.ok(schema.properties.days.items.properties.actions.items.required.includes('waiting'));
+    assert.match(request.messages[0].content, /3–5 meaningful actions TOTAL/);
+    assert.match(request.messages[0].content, /do not assume someone responds on Monday/);
+    assert.match(request.messages[0].content, /2–3 short work sessions per week/);
+    assert.match(request.messages[0].content, /at least two task-free days/);
+    assert.match(request.messages[0].content, /weekend work requires stated availability/);
+    assert.doesNotMatch(request.messages[0].content, /EVERY consecutive day/);
+  } }));
+  assert.equal(plan.days.length, 3);
+  assert.equal(plan.durationDays, 28);
+  assert.equal(plan.days[1].day, 7);
+  assert.equal(plan.days[1].endDay, 10);
+  assert.equal(plan.days[0].actions[0].effort, '30–45 minutes');
+  assert.deepEqual(parseDecisionPlan(plan), plan);
+  await assert.rejects(generateDecisionPlan({ ...input, dueDate: '2026-12-05' }, provider(flexible())), /deadline/);
+});
+
+test('flexible windows reject malformed, unordered, incomplete, or overwhelming schedules', async () => {
+  for (const mutate of [
+    p => { p.days[1].endDay = 6; },
+    p => { p.days[1].day = 1; },
+    p => { p.days[1].day = 7.5; },
+    p => { p.days[2].endDay = 29; },
+    p => { p.days[2].endDay = 27; },
+    p => { p.days[0].actions[0].effort = ''; },
+    p => { p.days[0].actions[0].waiting = 'x'.repeat(241); },
+    p => { p.durationDays = 91; p.days[2].endDay = 91; },
+    p => { p.days = Array.from({ length: 5 }, (_, i) => ({ day: i + 1, endDay: i === 4 ? 28 : i + 1,
+      actions: [structuredClone(p.days[0].actions[0]), structuredClone(p.days[0].actions[0])] })); },
+  ]) {
+    const value = flexible(); mutate(value);
+    await assert.rejects(generateDecisionPlan(input, provider(value)), e => e.status === 502);
+  }
+});
+
+test('a preferred completion window is enforced at both ends without padding the plan', async () => {
+  const range = { ...input, description: `${input.description}\n\nPreferred completion window: 2026-12-10 to 2026-12-18.`, dueDate: '2026-12-18' };
+  assert.equal((await generateDecisionPlan({ ...range, startDate: '2026-12-09' }, provider(ready()))).durationDays, 1, 'A short plan can be scheduled later rather than padded.');
+  const result = await generateDecisionPlan({ ...range, startDate: '2026-12-10' }, provider(ready()));
+  assert.equal(result.durationDays, 1);
+  await assert.rejects(generateDecisionPlan({ ...range, startDate: '2026-12-19' }, provider(ready())), /deadline/);
+});
+
 function provider(result, { evidence = sources, inspect = () => {} } = {}) {
   let calls = 0;
   return {

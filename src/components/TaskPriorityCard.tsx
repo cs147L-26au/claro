@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
 import type { Factor } from '../lib/model';
+import { importanceLabel } from '../lib/priority-display';
 import { setImportance } from '../lib/model';
 import { Body, Button, Sheet, s, theme } from './ui';
 import { PrioritySliders } from './PrioritySliders';
@@ -26,7 +27,7 @@ export function TaskPriorityCard({ title, factors, universalFactors, suggestions
       universalFactors={universalFactors} onChange={onChange} disabled={disabled} />
     <Sheet visible={Boolean(factor)} title={factor?.name || 'Your priority'} close={() => setExplainingId(null)}>
       {factor && <>
-        {suggested && <Text style={[s.label, { color: theme.teal }]}>Our suggestion · {suggested.weight}/100</Text>}
+        {suggested && <Text style={[s.label, { color: theme.teal }]}>Our suggestion · {importanceLabel(suggested.weight)}</Text>}
         {factor.description ? <Body>{factor.description}</Body> : null}
         <Body>{suggested?.reason || (universal ? 'Added from your universal priorities.' : 'A factor you chose for this decision.')}</Body>
       </>}

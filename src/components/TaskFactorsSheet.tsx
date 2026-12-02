@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Button, Field, Icon, Notice, Sheet, s, theme } from './ui';
+import VerticalPrioritySlider from './VerticalPrioritySlider';
+import { importanceLabel } from '../lib/priority-display';
+import { colors } from '../lib/model';
 import type { Factor } from '../lib/model';
-import { addCustomTaskFactor, addTaskFactor, editTaskFactor, hasTaskFactor, parseFactorWeight, removeTaskFactor } from '../lib/task-factors';
+import { addCustomTaskFactor, addTaskFactor, editTaskFactor, hasTaskFactor, removeTaskFactor } from '../lib/task-factors';
 
 type FactorView = 'list' | 'add' | 'edit' | 'universal';
 
@@ -13,7 +16,7 @@ export function TaskFactorsSheet({ visible, close, factors, universalFactors, on
   const [view, setView] = useState<FactorView>('list');
   const [editingId, setEditingId] = useState('');
   const [name, setName] = useState('');
-  const [percentage, setPercentage] = useState('10');
+  const [importance, setImportance] = useState(50);
   const [error, setError] = useState('');
   const current = useRef(factors); current.current = factors;
   useEffect(() => {
@@ -33,7 +36,7 @@ export function TaskFactorsSheet({ visible, close, factors, universalFactors, on
   }
   function edit(factor: Factor) {
     if (disabled) return;
-    setEditingId(factor.id); setName(factor.name); setPercentage(String(factor.weight)); show('edit');
+    setEditingId(factor.id); setName(factor.name); setImportance(factor.weight); show('edit');
   }
   const title = view === 'universal' ? 'Universal priorities' : view === 'add' ? 'Add factor' : view === 'edit' ? 'Edit factor' : 'Factors';
 
@@ -45,29 +48,32 @@ export function TaskFactorsSheet({ visible, close, factors, universalFactors, on
     {view === 'list' && <>
       <View style={{ gap: 0 }}>
         {factors.map((factor, index) => <Pressable key={factor.id} accessibilityRole="button"
-          accessibilityLabel={`Edit ${factor.name}, ${factor.weight}/100`} accessibilityState={{ disabled }} disabled={disabled}
+          accessibilityLabel={`Edit ${factor.name}, ${importanceLabel(factor.weight)} importance`} accessibilityState={{ disabled }} disabled={disabled}
           onPress={() => edit(factor)} style={({ pressed }) => [s.between, {
             minHeight: 58, paddingVertical: 12, borderBottomWidth: index < factors.length - 1 ? 1 : 0,
             borderBottomColor: theme.border, opacity: disabled ? 0.5 : pressed ? 0.6 : 1,
           }]}>
-          <Text style={[s.title, { flex: 1 }]}>{factor.name}</Text><Text style={[s.label, { color: theme.teal }]}>{factor.weight}/100</Text>
+          <Text style={[s.title, { flex: 1 }]}>{factor.name}</Text><Text style={[s.label, { color: theme.teal }]}>{importanceLabel(factor.weight)}</Text>
         </Pressable>)}
       </View>
       <Button label="Add factor" icon="plus" disabled={disabled || factors.length >= 8} onPress={() => {
-        setName(''); setPercentage('10'); show('add');
+        setName(''); setImportance(50); show('add');
       }} />
       <Button secondary label="Add from universal priorities" disabled={disabled || factors.length >= 8} onPress={() => show('universal')} />
       {factors.length >= 8 && <Text style={s.small}>8 factors maximum.</Text>}
     </>}
     {(view === 'add' || view === 'edit') && <>
       <Field label="Name" value={name} maxLength={40} editable={!disabled} autoFocus
-        placeholder="e.g. Flexibility" onChangeText={value => { setName(value); setError(''); }} />
-      <Field label="Importance (0–100)" value={percentage} maxLength={3} keyboardType="number-pad" editable={!disabled}
-        onChangeText={value => { setPercentage(value); setError(''); }} />
+         onChangeText={value => { setName(value); setError(''); }} />
+      <View style={{ alignItems: 'center', gap: 8 }}><Text style={s.label}>Importance</Text><Text style={s.small}>High</Text>
+        <VerticalPrioritySlider label={`${name || 'New factor'} importance`} value={importance} disabled={disabled}
+          color={factors.find(f => f.id === editingId)?.color || colors.find(color => !factors.some(f => f.color === color)) || colors[0]}
+          onChange={value => { setImportance(value); setError(''); }} />
+        <Text style={s.small}>Low</Text></View>
       {error ? <Notice error>{error}</Notice> : null}
       <Button label={view === 'add' ? 'Add' : 'Save'} disabled={disabled} onPress={() => change(list => view === 'add'
-        ? addCustomTaskFactor(list, name, parseFactorWeight(percentage))
-        : editTaskFactor(list, editingId, name, parseFactorWeight(percentage)))} />
+        ? addCustomTaskFactor(list, name, importance)
+        : editTaskFactor(list, editingId, name, importance))} />
       {view === 'edit' && <Button secondary label="Remove factor" disabled={disabled || factors.length <= 2}
         onPress={() => change(list => removeTaskFactor(list, editingId))} />}
     </>}
@@ -80,7 +86,7 @@ export function TaskFactorsSheet({ visible, close, factors, universalFactors, on
             minHeight: 64, paddingVertical: 10, borderBottomWidth: index < universalFactors.length - 1 ? 1 : 0, borderBottomColor: theme.border,
           }]}>
             <Text style={[s.title, { flex: 1 }]}>{factor.name}</Text>
-            <Text style={s.small}>{factor.weight}/100</Text>
+            <Text style={s.small}>{importanceLabel(factor.weight)}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={added ? `${factor.name} added` : `Add ${factor.name}`}
               accessibilityState={{ disabled: unavailable }} disabled={unavailable}
               onPress={() => change(list => addTaskFactor(list, factor), false)}

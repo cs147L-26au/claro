@@ -1,3 +1,4 @@
+import { importanceLabel } from '../../lib/priority-display';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -19,22 +20,22 @@ export default function Compare() {
     if (factors.some(f => !scores[f.id]?.[0] || !scores[f.id]?.[1])) { setError('Rate both options for every factor to see your comparison.'); return; }
     setError(''); setShow(true);
   }
-  return <Page title="Compare options" back><Heading>Put your priorities into perspective.</Heading><Body>Rate how well each option meets your needs. A higher rating means a better fit, including better value for Cost.</Body>
-    <Field label="What are you deciding?" value={title} onChangeText={v => { setTitle(v); setShow(false); }} placeholder="e.g. Choose a supplier" maxLength={120} />
-    <Field label="Option A" value={a} onChangeText={v => { setA(v); setShow(false); }} placeholder="First option" maxLength={120} />
-    <Field label="Option B" value={b} onChangeText={v => { setB(v); setShow(false); }} placeholder="Second option" maxLength={120} />
-    <Text style={s.small}>1 = poor fit · 5 = great fit · Uses your saved priorities</Text>
-    {factors.map(f => <Card key={f.id}><View style={s.between}><Text style={s.title}>{f.name}</Text><Text style={s.label}>{f.weight}/100</Text></View>
+  return <Page title="Compare options" back><Heading>Put your priorities into perspective.</Heading>
+    <Field label="What are you deciding?" value={title} onChangeText={v => { setTitle(v); setShow(false); }}  maxLength={120} />
+    <Field label="Option A" value={a} onChangeText={v => { setA(v); setShow(false); }}  maxLength={120} />
+    <Field label="Option B" value={b} onChangeText={v => { setB(v); setShow(false); }}  maxLength={120} />
+
+    {factors.map(f => <Card key={f.id}><View style={s.between}><Text style={s.title}>{f.name}</Text><Text style={s.label}>{importanceLabel(f.weight)}</Text></View>
       {[a || 'Option A', b || 'Option B'].map((label, side) => <View key={side} style={{ gap: 6 }}><Text style={s.body}>{label}</Text><View style={s.row}>{[1, 2, 3, 4, 5].map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={`${label}, ${f.name}, ${value} out of 5`} accessibilityState={{ selected: scores[f.id]?.[side] === value }} onPress={() => {
         setScores(current => { const pair: [number, number] = [...(current[f.id] || [0, 0])]; pair[side] = value; return { ...current, [f.id]: pair }; }); setShow(false);
       }} style={{ flex: 1, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: scores[f.id]?.[side] === value ? theme.teal : theme.soft }}><Text style={{ color: scores[f.id]?.[side] === value ? 'white' : theme.teal }}>{value}</Text></Pressable>)}</View></View>)}
     </Card>)}
     {error ? <Notice error>{error}</Notice> : null}<Button label="Compare my options" onPress={compare} />
     {show && <><Card soft><Heading>{result[0] === result[1] ? 'A close call — both options tie.' : `${result[0] > result[1] ? a : b} fits your ratings best.`}</Heading>
-      <Body>{a}: {result[0].toFixed(1)}/100{ '\n' }{b}: {result[1].toFixed(1)}/100</Body><Body>Based on your ratings and priorities.</Body></Card>
+      <Body>{a}: {result[0].toFixed(1)}/100{ '\n' }{b}: {result[1].toFixed(1)}/100</Body></Card>
       {[a, b].map((option, i) => <Button key={i} secondary={result[i] < result[1-i]} label={`Choose ${option}`} onPress={() => router.push({ pathname: '/decision/new', params: {
         title, choice: option, alternatives: [a, b][1-i],
-        notes: `I compared ${a} (${result[0].toFixed(1)}/100) with ${b} (${result[1].toFixed(1)}/100) using my own ratings.\n\n${factors.map(f => `${f.name} (${f.weight}/100): ${a} ${scores[f.id][0]}/5; ${b} ${scores[f.id][1]}/5.`).join('\n')}`,
+        notes: `I compared ${a} (${result[0].toFixed(1)}/100) with ${b} (${result[1].toFixed(1)}/100) using my own ratings.\n\n${factors.map(f => `${f.name} (${importanceLabel(f.weight)}): ${a} ${scores[f.id][0]}/5; ${b} ${scores[f.id][1]}/5.`).join('\n')}`,
       } })} />)}</>}
   </Page>;
 }
