@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { router } from 'expo-router';
@@ -31,18 +31,20 @@ export function Brand({ title = 'Claro' }: { title?: string }) {
     <Path d="M28 11 32 5M31 16 38 13M32 22H39M29 28 35 33" stroke={theme.gold} strokeWidth={2.8} strokeLinecap="round" />
   </Svg><Text style={s.brandText}>{title}</Text></View>;
 }
-export function Page({ children, title, back, action, onBack, footer }: { children: React.ReactNode; title: string; back?: boolean; action?: React.ReactNode; onBack?: () => void; footer?: React.ReactNode }) {
+export function Page({ children, title, back, action, onBack, footer, wide = false }: { children: React.ReactNode; title: string; back?: boolean; action?: React.ReactNode; onBack?: () => void; footer?: React.ReactNode; wide?: boolean }) {
+  const { width } = useWindowDimensions();
+  const maxWidth = width >= 900 ? (wide ? 1120 : 800) : 600;
   return <SafeAreaView style={s.safe} edges={footer ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={s.header}>
+      <View style={[s.header, { maxWidth, paddingHorizontal: 24 }]}>
         <View style={s.headerSide}>{back && <IconButton name="back" label="Go back" onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} />}</View>
         {back ? <Text numberOfLines={2} style={[s.heading, { flex: 1, textAlign: 'center', paddingHorizontal: 4 }]}>{title}</Text> : <Brand title={title} />}<View style={s.headerSide}>{action}</View>
       </View>
-      <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <ScrollView contentContainerStyle={[s.page, { maxWidth }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         {children}
       </ScrollView>
       {footer ? <View style={{ borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.bg }}>
-        <View style={{ width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 10, gap: 8 }}>{footer}</View>
+        <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 10, gap: 8 }}>{footer}</View>
       </View> : null}
     </KeyboardAvoidingView>
   </SafeAreaView>;

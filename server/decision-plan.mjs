@@ -1,7 +1,7 @@
 import { ApiError } from './api-error.mjs';
 import { generateStructuredResult } from './ai-provider.mjs';
 import { researchDecision } from './research.mjs';
-import { parseDecisionPlan, addPlanDays, planWebUrl } from '../src/lib/decision-plan.ts';
+import { DecisionPlanValidationError, parseDecisionPlan, addPlanDays, planWebUrl } from '../src/lib/decision-plan.ts';
 import { validDate } from '../src/lib/model.ts';
 import { validateDecisionRequest } from './decision-priorities.mjs';
 import { suggestedPlanStart } from '../src/lib/deadline-selection.ts';
@@ -73,15 +73,32 @@ function attachPlanSources(result, research) {
   } catch { throw new ApiError(502, 'The recommendation was incomplete. Please try again.'); }
 }
 
+function validationFailure(error) {
+  if (error instanceof DecisionPlanValidationError) {
+    // Paths and fixed codes only: never log business text, contacts, or model output.
+    console.warn('[claro:decision-plan] Validation failed', { category: error.category, path: error.path, code: error.code });
+    return new ApiError(502, error.message);
+  }
+  return new ApiError(502, 'The recommendation details were incomplete. Please try again.');
+}
+
 const normalText = value => value.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
 const phoneDigits = value => value.replace(/\D/g, '');
-const containsPhone = (text, value) => (text.match(/\+?\d[\d () .-]{3,}\d/g) || [])
+// Preserve line boundaries so a following numbered item cannot become part of
+// the phone number. Normalize typography only; every digit must still match.
+const phoneText = value => value.replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-')
+  .replace(/[^\S\r\n\u2028\u2029]/g, ' ');
+const containsPhone = (text, value) => (phoneText(text).match(/\+?\d[\d () .-]{3,}\d/g) || [])
   .some(match => phoneDigits(match) === phoneDigits(value));
+function unverifiedContact(item) {
+  console.warn('[claro:decision-plan] Contact verification failed', { kind: item.kind, hasSource: Boolean(item.sourceUrl) });
+  return new ApiError(502, 'A contact detail could not be verified. Please try again.');
+}
 
 export function validateGroundedPlan(value, input, research) {
   let plan;
   try { plan = parseDecisionPlan(value); }
-  catch { throw new ApiError(502, 'The recommendation was incomplete. Please try again.'); }
+  catch (error) { throw validationFailure(error); }
   const retrieved = new Set(research.sources.map(source => planWebUrl(source.url)));
   if (plan.sources.some(source => !retrieved.has(source.url))) throw new ApiError(502, 'A recommendation source could not be verified. Please try again.');
   if (plan.status === 'needs_info') return plan;
@@ -89,22 +106,22 @@ export function validateGroundedPlan(value, input, research) {
   const scheduledStart = suggestedPlanStart(input.description, input.dueDate, input.startDate, plan.durationDays);
   if (input.dueDate && addPlanDays(scheduledStart, plan.durationDays - 1) > input.dueDate)
     throw new ApiError(502, 'The proposed schedule exceeds your deadline. Please clarify the deadline or constraints and try again.');
-  const evidence = normalText(research.text);
-  const supplied = normalText(`${input.title}\n${input.description}\n${input.context}`);
+  const evidence = research.text;
+  const supplied = `${input.title}\n${input.description}\n${input.context}`;
   const allResources = [...plan.recommendation.contacts, ...plan.days.flatMap(day => day.actions.flatMap(action => action.resources))];
   for (const item of allResources) {
     if (item.kind !== 'email' && item.kind !== 'phone') continue;
-    const inText = text => item.kind === 'email' ? text.includes(item.value.toLocaleLowerCase()) : containsPhone(text, item.value);
+    const inText = text => item.kind === 'email' ? normalText(text).includes(item.value.toLocaleLowerCase()) : containsPhone(text, item.value);
     if (inText(supplied)) continue;
     if (!item.sourceUrl || !retrieved.has(item.sourceUrl) || !inText(evidence)) {
-      throw new ApiError(502, 'A contact detail could not be verified. Please try again.');
+      throw unverifiedContact(item);
     }
   }
   // A "text" contact is usually an address; it must be evidence, not a way to
   // bypass email/phone checks by changing the resource kind.
   for (const item of plan.recommendation.contacts.filter(item => item.kind === 'text')) {
-    if (!supplied.includes(normalText(item.value)) && (!item.sourceUrl || !retrieved.has(item.sourceUrl) || !evidence.includes(normalText(item.value))))
-      throw new ApiError(502, 'A contact detail could not be verified. Please try again.');
+    if (!normalText(supplied).includes(normalText(item.value)) && (!item.sourceUrl || !retrieved.has(item.sourceUrl) || !normalText(evidence).includes(normalText(item.value))))
+      throw unverifiedContact(item);
   }
   return plan;
 }
@@ -132,6 +149,7 @@ export async function generateDecisionPlan(body, options = {}) {
     }, { provider: 'openai', key, fetchImpl: boundedFetch, ...(options.model ? { model: options.model } : {}) });
     return validateGroundedPlan(attachPlanSources(result, research), input, research);
   } catch (error) {
+    if (error instanceof DecisionPlanValidationError) throw validationFailure(error);
     // The shared formatter also serves older flows; keep this flow's copy neutral.
     if (error instanceof ApiError && /\bAI\b/.test(error.message)) {
       throw new ApiError(error.status, error.message
