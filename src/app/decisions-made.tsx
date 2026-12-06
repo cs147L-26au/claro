@@ -49,6 +49,6 @@ export default function DecisionsMade() {
         </Pressable>)}
       </View>
     </View>)}
-    {!decisions.length && <Empty icon="history" title="No decisions yet" text="Your saved choices will appear here." />}
+    {!decisions.length && <Empty icon="history" title="No decisions yet" />}
   </Page>;
 }

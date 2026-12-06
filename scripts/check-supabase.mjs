@@ -13,6 +13,7 @@ const contracts = {
   universal_priorities: 'user_id,factor,weight,sort_order,name,description,color',
   task_priorities: 'task_id,user_id,factor,weight,sort_order,name,description,color,excluded,inherited',
   post_decision_tasks: 'id,user_id,decision_id,title,notes,due_date,done,created_at',
+  task_decision_plans: 'task_id,user_id,input_key,input,priorities,plan,status,decision_id,start_date,created_at,updated_at',
 };
 try {
   const results = await Promise.all(Object.entries(contracts).map(async ([table, fields]) => {

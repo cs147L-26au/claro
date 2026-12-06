@@ -25,7 +25,7 @@ export default function Login() {
   }
   return <Page title="Claro">
     <Heading>Every business decision, clear.</Heading>
-    <Body>Your tasks, priorities, and decisions together. Sign in to pick up where you left off.</Body>
+
     {!supabaseConfigured ? <Notice error>Connect Claro to Supabase by setting the public URL and client key in .env, then restart Expo.</Notice> : <Card>
       <Heading>{signup ? 'Create your account' : 'Welcome back'}</Heading>
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" editable={!busy} />

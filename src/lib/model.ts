@@ -27,6 +27,10 @@ export function normalize(factors: Factor[], total = 100): Factor[] {
   for (let i = 0, left = total - values.reduce((a, b) => a + b, 0); i < left; i++) values[order[i % order.length].i]++;
   return factors.map((f, i) => ({ ...f, weight: values[i] }));
 }
+export function setImportance(factors: Factor[], id: string, value: number): Factor[] {
+  const weight = Math.min(100, Math.max(0, Math.round(value)));
+  return factors.map(f => f.id === id ? { ...f, weight } : f);
+}
 export function rebalance(factors: Factor[], id: string, value: number): Factor[] {
   if (!factors.some(f => f.id === id)) return factors;
   const weight = Math.min(100, Math.max(0, Math.round(value)));
@@ -52,7 +56,7 @@ export function validateFactors(value: unknown): value is Factor[] {
   return new Set(value.map(f => f?.id)).size === value.length && value.every(f => f &&
     typeof f.id === 'string' && !!f.id && typeof f.name === 'string' && !!f.name.trim() &&
     typeof f.description === 'string' && typeof f.color === 'string' && /^#[0-9a-f]{6}$/i.test(f.color) &&
-    Number.isInteger(f.weight) && f.weight >= 0 && f.weight <= 100) && value.reduce((n, f) => n + f.weight, 0) === 100;
+    Number.isInteger(f.weight) && f.weight >= 0 && f.weight <= 100);
 }
 export function parseStoredData(raw: string): AppData {
   const d = JSON.parse(raw);
@@ -64,4 +68,12 @@ export function parseStoredData(raw: string): AppData {
     throw new Error('Your saved data could not be read. It has been kept on this device.');
   }
   return d;
+}
+/** How many dates are past due, and how many fall due today or within the next `soonDays` days. */
+export function dueStatus(dates: string[], on = today(), soonDays = 3) {
+  const [y, m, d] = on.split('-').map(Number);
+  const limit = new Date(y, m - 1, d + soonDays);
+  const soonEnd = `${limit.getFullYear()}-${String(limit.getMonth() + 1).padStart(2, '0')}-${String(limit.getDate()).padStart(2, '0')}`;
+  const valid = dates.filter(Boolean);
+  return { overdue: valid.filter(date => date < on).length, soon: valid.filter(date => date >= on && date <= soonEnd).length };
 }

@@ -20,6 +20,10 @@ export type TaskDecisionPlanRow = {
   status: 'draft' | 'accepted'; decision_id: string | null; start_date: string | null;
   created_at: string; updated_at: string;
 };
+export type BusinessProfileRow = {
+  user_id: string; name: string; owner_name: string; industry: string; stage: string;
+  plan_summary: string; plan_goals: string[]; onboarded_at: string | null; created_at: string; updated_at: string;
+};
 type Table<Row, Insert = Row> = { Row: Row; Insert: Insert; Update: Partial<Row>; Relationships: [] };
 /** Feature-owned schema plus the minimal read contracts. Regenerate when teams merge schemas. */
 export type Database = {
@@ -31,6 +35,7 @@ export type Database = {
       decisions: Table<DecisionRow>;
       post_decision_tasks: Table<PostDecisionTaskRow, Omit<PostDecisionTaskRow, 'id' | 'created_at' | 'done'> & { id?: string; done?: boolean }>;
       task_decision_plans: Table<TaskDecisionPlanRow>;
+      business_profiles: Table<BusinessProfileRow, Pick<BusinessProfileRow, 'user_id' | 'name'> & Partial<Omit<BusinessProfileRow, 'user_id' | 'name'>>>;
       options: Table<OptionRow, Omit<OptionRow, 'id' | 'ratings'> & { id?: string; ratings?: Json }>;
     };
     Views: { [_ in never]: never };

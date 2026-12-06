@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDecisionSuggestion, requestDecisionPriorities, validateDecisionBrief } from '../src/lib/decision-ai.ts';
-import { rebalance } from '../src/lib/model.ts';
+import { setImportance } from '../src/lib/model.ts';
 
 const brief = { title: 'Choose a coffee supplier', description: 'Weekly deliveries before opening, good coffee, and a tight budget.', dueDate: '' };
 const suggestion = { summary: 'Balance quality with dependable deliveries. Exact quotes are still needed.', factors: [
@@ -34,7 +34,7 @@ test('decision brief is validated before a request; only entered decision detail
 test('malformed analysis cannot enter the review or persistence flow', () => {
   for (const result of [null, {}, { ...suggestion, summary: '' }, { ...suggestion, factors: [] },
     { ...suggestion, factors: [suggestion.factors[0], suggestion.factors[0], suggestion.factors[2]] },
-    { ...suggestion, factors: suggestion.factors.map((f, i) => i === 0 ? { ...f, weight: 44 } : f) },
+    { ...suggestion, factors: suggestion.factors.map((f, i) => i === 0 ? { ...f, weight: 101 } : f) },
     { ...suggestion, factors: suggestion.factors.map((f, i) => i === 0 ? { ...f, reason: '' } : f) },
     { ...suggestion, factors: suggestion.factors.map((f, i) => i === 0 ? { ...f, id: 'bad_id' } : f) },
     { ...suggestion, factors: suggestion.factors.map((f, i) => i === 0 ? { ...f, name: 'Delivery  fit' } : f) },
@@ -43,8 +43,8 @@ test('malformed analysis cannot enter the review or persistence flow', () => {
 
 test('review sliders preserve tailored factors and explanations while rebalancing to 100', () => {
   const result = parseDecisionSuggestion(suggestion);
-  const adjusted = rebalance(result.factors, 'budget-fit', 60);
-  assert.deepEqual(adjusted.map(f => f.weight), [23, 17, 60]);
+  const adjusted = setImportance(result.factors, 'budget-fit', 60);
+  assert.deepEqual(adjusted.map(f => f.weight), [45, 35, 60]);
   assert.deepEqual(adjusted.map(f => f.id), result.factors.map(f => f.id));
   assert.equal(adjusted[0].reason, suggestion.factors[0].reason);
   assert.equal(result.factors[2].weight, 20);

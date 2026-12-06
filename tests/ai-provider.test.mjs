@@ -1,3 +1,4 @@
+import { brief, SHORT_REASON, SHORT_SUMMARY } from '../server/priorities.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aiStatus, generateStructuredResult, resolveAiProvider } from '../server/ai-provider.mjs';
@@ -68,7 +69,8 @@ test('both priority endpoints support OpenAI strict JSON requests and their own 
       assert.deepEqual(JSON.parse(request.messages[1].content), input);
       return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] });
     } });
-    assert.deepEqual(actual, result);
+    // The server trims AI explanations to one short sentence.
+  assert.deepEqual(actual, { ...result, summary: brief(result.summary, SHORT_SUMMARY), factors: result.factors.map(f => ({ ...f, reason: brief(f.reason, SHORT_REASON) })) });
     await assert.rejects(generate(input, { provider: 'openai', key: 'test-only', fetchImpl: async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ summary: 'Invalid', factors: [] }) } }] }) }), e => e.status === 502);
   }
 });

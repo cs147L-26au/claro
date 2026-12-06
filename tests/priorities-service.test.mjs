@@ -110,7 +110,7 @@ test('auth, task ownership, invalid totals, and database errors are surfaced wit
   f.setSignedIn(true); f.setTaskVisible(false);
   await assert.rejects(f.service.rankOptions('task'), /not available/);
   assert.ok(!f.requests.some(r => /options$/.test(r.url.pathname)));
-  await assert.rejects(f.service.saveUniversalPriorities(defaultFactors.slice(1)), /exactly 100/);
+  await assert.rejects(f.service.saveUniversalPriorities(defaultFactors.slice(0, 1)), /at least two/);
   f.setFailSave(true);
   await assert.rejects(f.service.saveUniversalPriorities(defaultFactors), { message: 'Database rejected save' });
 });

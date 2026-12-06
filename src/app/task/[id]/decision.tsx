@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { Body, Button, Field, Heading, Notice, Page, Sheet, s, theme } from '../../../components/ui';
+import { PlanDiscussion } from '../../../components/PlanDiscussion';
+import { ResearchProgress } from '../../../components/ResearchProgress';
 import { DecisionPlanDetails } from '../../../components/DecisionPlanDetails';
 import { useAuth } from '../../../lib/auth';
 import { useStore } from '../../../lib/store';
@@ -13,6 +15,7 @@ import { addPlanDays, planInputKey } from '../../../lib/decision-plan';
 import type { DecisionPlan, DecisionPlanInput, ReadyDecisionPlan } from '../../../lib/decision-plan';
 import type { Factor } from '../../../lib/model';
 import { dateLabel, today, validDate } from '../../../lib/model';
+import { deadlineSelectionLabel, earliestCompletion, readDeadlineSelection, suggestedPlanStart } from '../../../lib/deadline-selection';
 
 type Snapshot = { input: DecisionPlanInput; priorities: Factor[] };
 type PendingPlan = { snapshot: Snapshot; plan: ReadyDecisionPlan };
@@ -35,6 +38,7 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
   const [dateOpen, setDateOpen] = useState(false);
   const [dateDraft, setDateDraft] = useState(today);
   const [dateError, setDateError] = useState('');
+  const [discussionOpen, setDiscussionOpen] = useState(false);
   const request = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const active = useRef(true);
@@ -75,7 +79,7 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
     try {
       const result = await generateTaskDecisionPlan(next.input, controller.signal);
       if (!active.current || ticket !== generation.current) return;
-      setProposal(result); setStartDate(next.input.startDate);
+      setProposal(result); setStartDate(suggestedPlanStart(next.input.description, next.input.dueDate, next.input.startDate, result.status === 'ready' ? result.durationDays : 1));
       if (result.status === 'ready') {
         const pending = { snapshot: next, plan: result };
         unsaved.current = pending;
@@ -114,13 +118,15 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
         previousInput.dueDate === (current.task.due_date || '');
       const next: Snapshot = { input: { title: current.task.title, description: current.task.notes,
         dueDate: current.task.due_date || '', startDate: today(), context: sameBrief ? previousInput?.context || '' : '', factors: current.effective }, priorities: current.effective };
-      setSnapshot(next); setStartDate(today());
+      setSnapshot(next); setStartDate(next.input.startDate);
       if (unsaved.current && planInputKey(unsaved.current.snapshot.input) === planInputKey(next.input)) {
+        setStartDate(suggestedPlanStart(next.input.description, next.input.dueDate, today(), unsaved.current.plan.durationDays));
         setProposal(unsaved.current.plan); setPendingPlan(unsaved.current); return;
       }
       unsaved.current = null; setPendingPlan(null);
       const currentPlan = saved && saved.inputKey === planInputKey(next.input);
       setProposal(currentPlan ? saved.plan : null);
+      if (currentPlan) setStartDate(suggestedPlanStart(next.input.description, next.input.dueDate, today(), saved.plan.durationDays));
       if (autoIntent.current && !autoStarted.current && !currentPlan) {
         autoStarted.current = true;
         router.setParams({ generate: undefined });
@@ -140,7 +146,9 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
   const accepted = record?.status === 'accepted';
   const endDate = ready ? addPlanDays(startDate, ready.durationDays - 1) : '';
   const deadline = snapshot?.input.dueDate || record?.input.dueDate;
-  const dateFits = Boolean(startDate && validDate(startDate) && startDate >= today() && (!deadline || endDate <= deadline));
+  const timing = readDeadlineSelection(snapshot?.input.description || record?.input.description || '', deadline || '').selection;
+  const earliest = earliestCompletion(snapshot?.input.description || record?.input.description || '', deadline || '');
+  const dateFits = Boolean(startDate && validDate(startDate) && startDate >= today() && (!deadline || endDate <= deadline) && (!earliest || endDate >= earliest));
   const busy = researching || saving || accepting;
   const matchesSaved = Boolean(record && snapshot && record.inputKey === planInputKey(snapshot.input) && !pendingPlan);
 
@@ -159,43 +167,61 @@ function DecisionResult({ taskId, autoGenerate }: { taskId: string; autoGenerate
     } finally { acceptRef.current = false; if (active.current) setAccepting(false); }
   }
 
-  return <Page title={accepted ? 'Your decision & plan' : 'Your decision'} back
+  return <Page title={accepted ? 'Your decision & plan' : 'Generated plan'} back
+    footer={!loading && !researching && ready ? accepted ?
+      <Button label="View calendar" icon="calendar" onPress={() => router.navigate({ pathname: '/calendar', params: { date: record.startDate || today() } })} /> : <>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setDateDraft(startDate); setDateError(''); setDateOpen(true); }} style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Text style={[s.label, { color: theme.teal }]}>Starts {dateLabel(startDate)} · Change</Text>
+      </Pressable>
+      {pendingPlan ? <Button label={saving ? 'Saving recommendation…' : 'Retry saving recommendation'} busy={saving} onPress={() => void persist(pendingPlan)} /> :
+        <Button label={accepting ? 'Adding your plan…' : 'Add plan to calendar'} icon="calendar" busy={accepting} disabled={busy || !dateFits || !matchesSaved} onPress={accept} />}
+    </> : undefined}
     onBack={() => { if (!acceptRef.current && !saveRef.current) { cancelResearch(); if (router.canGoBack()) router.back(); else router.replace({ pathname: '/task/[id]/priorities', params: { id: taskId } }); } }}>
     {loading ? <><ActivityIndicator color={theme.teal} accessibilityLabel="Loading your decision" /><Body>Opening your decision…</Body></> : researching ? <>
       <ActivityIndicator color={theme.teal} accessibilityLabel="Preparing your recommendation" />
       <Heading>{saving ? 'Saving your recommendation…' : 'Finding your best next move.'}</Heading>
-      {!saving && <Body>Checking options, contact details, and next steps.</Body>}
+      {!saving && snapshot ? <ResearchProgress key={planInputKey(snapshot.input)} input={snapshot.input} priorities={snapshot.priorities} />
+        : !saving && <Body>Checking sources, options, and next steps.</Body>}
       <Button secondary label="Cancel" disabled={saving} onPress={cancelResearch} />
     </> : proposal?.status === 'needs_info' ? <>
       <Heading>One more detail.</Heading>
       {proposal.questions.map((question, index) => <Body key={index}>{question}</Body>)}
-      <Field label="Your answer" multiline value={answer} onChangeText={setAnswer} maxLength={Math.max(0, 4000 - (snapshot?.input.context.length || 0) - 1)} placeholder="Add the missing details" />
+      <Field label="Your answer" multiline value={answer} onChangeText={setAnswer} maxLength={Math.max(0, 4000 - (snapshot?.input.context.length || 0) - 1)}  />
       <Button label="Find my recommendation" disabled={!answer.trim() || busy} onPress={() => { if (snapshot) void research(snapshot, answer); }} />
     </> : ready ? <>
+      {timing.mode === 'range' && <Notice>Preferred finish window · {deadlineSelectionLabel(timing)}</Notice>}
       {accepted && <Notice>Plan scheduled · {dateLabel(record.startDate || startDate)}</Notice>}
-      <DecisionPlanDetails key={snapshot ? planInputKey(snapshot.input) : record?.inputKey} plan={ready} startDate={accepted ? record.startDate || startDate : startDate}
-        priorities={record?.status === 'accepted' ? record.priorities : snapshot?.priorities || record?.priorities || []} />
-      {!accepted && <>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setDateDraft(startDate); setDateError(''); setDateOpen(true); }} style={{ minHeight: 44, justifyContent: 'center' }}>
-          <Text style={[s.label, { color: theme.teal }]}>Starts {dateLabel(startDate)} · Change</Text>
-        </Pressable>
-        {!dateFits && <Notice error>{startDate < today() ? 'Choose today or a future start date.' : 'This plan ends after your deadline. Choose an earlier start date or update the deadline.'}</Notice>}
-        {pendingPlan ? <Button label={saving ? 'Saving recommendation…' : 'Retry saving recommendation'} busy={saving} onPress={() => void persist(pendingPlan)} /> :
-          <Button label={accepting ? 'Adding your plan…' : 'Add plan to calendar'} icon="calendar" busy={accepting} disabled={busy || !dateFits || !matchesSaved} onPress={accept} />}
-      </>}
-      {accepted && <Button label="View calendar" icon="calendar" onPress={() => router.navigate({ pathname: '/calendar', params: { date: record.startDate || today() } })} />}
+      {!accepted && !dateFits && <Notice error>{startDate < today() ? 'Choose today or a future start date.' : 'Choose a start date that finishes within your selected timing.'}</Notice>}
+      {/* Siblings need different keys: both restart when the decision's details change, so prefix the shared input key. */}
+      <DecisionPlanDetails key={`details:${snapshot ? planInputKey(snapshot.input) : record?.inputKey}`} plan={ready} startDate={accepted ? record.startDate || startDate : startDate}
+        priorities={record?.status === 'accepted' ? record.priorities : snapshot?.priorities || record?.priorities || []}
+        controls={<View style={[s.between, { flexWrap: 'wrap' }]}>
+          <Pressable accessibilityRole="button" onPress={() => setDiscussionOpen(true)} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Text style={[s.label, { color: theme.teal }]}>Ask Claro</Text>
+          </Pressable>
+          {!accepted && matchesSaved && snapshot && <Pressable accessibilityRole="button" disabled={busy} onPress={() => void research(snapshot)}
+            style={{ minHeight: 44, justifyContent: 'center', opacity: busy ? 0.5 : 1 }}>
+            <Text style={[s.label, { color: theme.teal }]}>Generate a new plan</Text>
+          </Pressable>}
+        </View>} />
+      <Sheet visible={discussionOpen} title="Ask Claro about this plan" close={() => setDiscussionOpen(false)}>
+        <PlanDiscussion key={`discussion:${record?.inputKey || taskId}`} plan={ready} title={snapshot?.input.title || record?.input.title || ''}
+          description={snapshot?.input.description || record?.input.description || ''} deadline={deadline || ''}
+          priorities={snapshot?.priorities || record?.priorities || []} />
+      </Sheet>
     </> : !error && snapshot ? <>
-      <Heading>Ready for a clear next step?</Heading><Body>We’ll use your priorities to choose an option and plan the work.</Body>
+      <Heading>Ready for a clear next step?</Heading>
       <Button label="Get my recommendation" icon="sparkles" onPress={() => void research(snapshot)} />
     </> : null}
     {error ? <Notice error>{error}</Notice> : null}
-    {!loading && !busy && error && !ready && <Button secondary label="Try again" onPress={() => { if (snapshot) void research(snapshot); else void load(); }} />}
+    {!loading && !busy && !!error && !ready && <Button secondary label="Try again" onPress={() => { if (snapshot) void research(snapshot); else void load(); }} />}
     <Sheet visible={dateOpen} title="Plan start date" close={() => { if (!busy) setDateOpen(false); }}>
-      <Field label="Start date" value={dateDraft} onChangeText={setDateDraft} maxLength={10} placeholder="YYYY-MM-DD" />
+      <Field label="Start date" value={dateDraft} onChangeText={setDateDraft} maxLength={10}  />
       {dateError ? <Notice error>{dateError}</Notice> : null}
       <Button label="Use this date" onPress={() => {
         if (!dateDraft || !validDate(dateDraft) || dateDraft < today()) { setDateError('Choose today or a future date in YYYY-MM-DD format.'); return; }
         if (ready && deadline && addPlanDays(dateDraft, ready.durationDays - 1) > deadline) { setDateError('The plan would finish after your decision deadline.'); return; }
+        if (ready && earliest && addPlanDays(dateDraft, ready.durationDays - 1) < earliest) { setDateError('Choose a start date that finishes inside your selected completion window.'); return; }
         setStartDate(dateDraft); setDateOpen(false);
       }} />
     </Sheet>

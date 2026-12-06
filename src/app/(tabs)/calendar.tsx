@@ -5,9 +5,12 @@ import { Body, Button, Card, Chip, Empty, Field, Heading, Icon, IconButton, Noti
 import { PlanResources } from '../../components/DecisionPlanDetails';
 import { usePostDecisionTasks } from '../../lib/followups';
 import { useAcceptedTaskPlans } from '../../lib/decision-plans';
-import type { PlanAction } from '../../lib/decision-plan';
+import { dateWindowLabel, planDayLabel, scheduledActionMap } from '../../lib/plan-timing';
+import { ActionDetails } from '../../components/ActionDetails';
+import { ChecklistStack } from '../../components/ChecklistStack';
 import { useStore } from '../../lib/store';
 import { dateLabel, today, uid, validDate } from '../../lib/model';
+import { groupCalendarActions, splitFinishedGroups, type CalendarActionGroup } from '../../lib/calendar-actions';
 
 export default function Calendar() {
   const { date, addedTaskId, noticeId } = useLocalSearchParams<{ date?: string; addedTaskId?: string; addedTaskTitle?: string; noticeId?: string }>();
@@ -16,20 +19,11 @@ export default function Calendar() {
   const [year, month] = selected.split('-').map(Number);
   const days = new Date(year, month, 0).getDate();
   const prefix = selected.slice(0, 7);
-  const followups = usePostDecisionTasks(`${prefix}-01`, `${prefix}-${days}`);
+  const followups = usePostDecisionTasks();
   const { data } = useStore();
   const plans = useAcceptedTaskPlans();
-  const plannedActions = useMemo(() => {
-    const actions = new Map<string, PlanAction>();
-    plans.data.forEach(saved => {
-      if (saved.status !== 'accepted' || !saved.decisionId) return;
-      saved.plan.days.forEach(day => day.actions.forEach((action, index) => {
-        actions.set(`${saved.decisionId}-${day.day}-${index + 1}`, action);
-      }));
-    });
-    return actions;
-  }, [plans.data]);
-  const [expandedActions, setExpandedActions] = useState<string[]>([]);
+  const plannedActions = useMemo(() => scheduledActionMap(plans.data), [plans.data]);
+  const [openDecisionId, setOpenDecisionId] = useState('');
   const shownNotices = useRef(new Set<string>());
   const [banner, setBanner] = useState('');
   useEffect(() => {
@@ -48,15 +42,31 @@ export default function Calendar() {
   }
   const [adding, setAdding] = useState(false);
   const [decisionId, setDecisionId] = useState('');
+  // The goal the new step belongs to, when added from that goal (skips choosing a decision).
+  const [addingFor, setAddingFor] = useState('');
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [dueDate, setDueDate] = useState(selected);
   const [newId, setNewId] = useState(uid);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const rows = followups.data.filter(row => row.due_date === selected);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const groups = useMemo(() => groupCalendarActions(followups.data, plans.data, data.tasks, data.decisions),
+    [followups.data, plans.data, data.tasks, data.decisions]);
+  const { active: activeGroups, finished: finishedGroups } = splitFinishedGroups(groups);
+  const deadlineCounts = new Map<string, number>();
+  groups.filter(group => group.deadline).forEach(group => deadlineCounts.set(group.deadline, (deadlineCounts.get(group.deadline) || 0) + 1));
+  const selectedDeadlines = groups.filter(group => group.deadline === selected);
+  function refresh() { void followups.refresh(); void plans.refresh(); }
   const counts = new Map<string, number>();
-  followups.data.filter(row => !row.done).forEach(row => counts.set(row.due_date, (counts.get(row.due_date) || 0) + 1));
+  followups.data.filter(row => !row.done).forEach(row => {
+    const timing = plannedActions.get(row.id);
+    // Mark the whole suggested window, rather than presenting its first day as a deadline.
+    for (let day = 1; day <= days; day++) {
+      const date = `${prefix}-${String(day).padStart(2, '0')}`;
+      if (date >= (timing?.start || row.due_date) && date <= (timing?.end || row.due_date)) counts.set(date, (counts.get(date) || 0) + 1);
+    }
+  });
   function moveMonth(delta: number) {
     const next = new Date(year, month - 1 + delta, 1);
     setSelected(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`);
@@ -69,13 +79,58 @@ export default function Calendar() {
     } catch (e) { setError((e as { message?: string })?.message || 'Could not save this follow-up.'); }
     finally { setBusy(false); }
   }
-  return <Page title="Calendar" action={<IconButton name="history" label="Refresh follow-ups" onPress={followups.refresh} />}>
+  // The overarching goal: bolder and a step larger than its task titles (17). The list's count uses the same style.
+  const goalTitle = { fontSize: 20, lineHeight: 26, fontWeight: '800' as const, color: theme.ink, letterSpacing: -0.3 };
+  const renderGroup = (group: CalendarActionGroup) => <View key={group.decisionId} style={{ gap: 12 }}>
+      <View style={{ gap: 4 }}>
+        <Text accessibilityRole="header" style={goalTitle}>{group.title}</Text>
+        <Text style={s.small}>{group.completed} of {group.steps.length} steps complete</Text>
+        <Text style={[s.label, { color: theme.teal }]}>{group.deadline ? `Finish by ${dateLabel(group.deadline)}`
+          : plans.loading ? 'Loading plan deadline…' : plans.error ? 'Plan deadline unavailable' : 'No overall deadline set'}</Text>
+      </View>
+      <ChecklistStack title={group.title} showTitle={false} open={openDecisionId === group.decisionId} cards={group.steps.map(row => {
+      const timing = plannedActions.get(row.id);
+      const action = timing?.action;
+      const stackOpen = openDecisionId === group.decisionId;
+      const titleStyle = [s.title, { flex: 1 }, row.done && { textDecorationLine: 'line-through' as const, color: theme.ink }];
+      return <View key={row.id} style={s.card}>
+        {group.steps.length > 1 && <Pressable accessibilityRole="button" accessibilityLabel={`${stackOpen ? 'Fold' : 'Unfold'} tasks for ${group.title}`}
+          accessibilityState={{ expanded: stackOpen }}
+          onPress={() => setOpenDecisionId(current => current === group.decisionId ? '' : group.decisionId)}
+          style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: 22 }} />}
+        <View pointerEvents="box-none" style={s.row}>
+          <Pressable accessibilityRole="checkbox" accessibilityLabel={`${row.done ? 'Reopen' : 'Complete'} ${row.title}`} accessibilityState={{ checked: row.done, disabled: busy }} disabled={busy}
+            onPress={async () => { setBusy(true); setError(''); try { await followups.setDone(row.id, !row.done); } catch (e) { setError((e as { message?: string })?.message || 'Could not update follow-up.'); } finally { setBusy(false); } }}
+            style={{ width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }}>
+            {/* Same checkbox as the Tasks screen. */}
+            <View style={{ width: 25, height: 25, borderRadius: 8, borderWidth: 1.5, borderColor: theme.teal, backgroundColor: row.done ? theme.teal : 'white', alignItems: 'center', justifyContent: 'center' }}>
+              {row.done && <Icon name="check" color="white" size={17} />}
+            </View>
+          </Pressable>
+          <Text pointerEvents="none" style={titleStyle}>{row.title}</Text>
+          {group.steps.length > 1 && <View pointerEvents="none"><Icon name={stackOpen ? 'close' : 'layers'} size={17} /></View>}
+        </View>
+        <Text pointerEvents="none" style={s.small}>{timing ? `${planDayLabel(timing.day)} · ${dateWindowLabel(timing.start, timing.end)}` : `Due date · ${dateLabel(row.due_date)}`}</Text>
+        {action ? <><View pointerEvents="none"><ActionDetails action={action} /></View><PlanResources resources={action.resources} /></>
+          : row.notes ? <View pointerEvents="none"><Body>{row.notes}</Body></View> : null}
+      </View>;
+      })} />
+      <Pressable accessibilityRole="button" accessibilityLabel="View decision and plan" onPress={() => openDecision(group.decisionId)} style={{ minHeight: 36, justifyContent: 'center' }}>
+        <Text style={[s.small, { color: theme.teal }]}>View decision & plan</Text>
+      </Pressable>
+      <Button secondary icon="plus" label={`Add a step to ${group.title} process`} onPress={() => openAdd(group.decisionId, group.title)} />
+  </View>;
+  function openAdd(id: string, goal: string) {
+    setNewId(uid()); setDecisionId(id); setAddingFor(goal); setTitle(''); setNotes(''); setDueDate(selected); setError(''); setAdding(true);
+  }
+  return <Page title="Calendar" action={<IconButton name="history" label="Refresh actions and deadlines" onPress={refresh} />}>
     {banner ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.card, s.soft, s.row, { paddingVertical: 10 }]}>
       <Icon name="check" size={20} />
       <Text style={[s.label, { flex: 1, color: theme.teal }]}>{banner}</Text>
       <IconButton name="close" label="Dismiss calendar confirmation" onPress={() => setBanner('')} />
     </View> : null}
-    <Body>Your next steps.</Body>
+    <Heading>Calendar overview</Heading>
+
     <Card>
       <View style={s.between}>
         <IconButton name="back" label="Previous month" onPress={() => moveMonth(-1)} />
@@ -88,54 +143,51 @@ export default function Calendar() {
         {Array.from({ length: days }, (_, i) => {
           const date = `${prefix}-${String(i + 1).padStart(2, '0')}`;
           const active = selected === date;
-          return <Pressable key={date} accessibilityRole="button" accessibilityLabel={`${dateLabel(date)}, ${counts.get(date) || 0} open follow-ups`}
+          return <Pressable key={date} accessibilityRole="button" accessibilityLabel={`${dateLabel(date)}, ${counts.get(date) || 0} open actions, ${deadlineCounts.get(date) || 0} plan deadlines`}
             accessibilityState={{ selected: active }} onPress={() => setSelected(date)}
             style={{ width: `${100 / 7}%`, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 16, backgroundColor: active ? theme.teal : date === today() ? theme.soft : 'transparent', gap: 4 }}>
             <Text style={[s.label, { color: active ? theme.white : theme.ink }]}>{i + 1}</Text>
-            <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: counts.has(date) ? active ? theme.white : theme.teal : 'transparent' }} />
+            <View style={{ flexDirection: 'row', gap: 3 }}>
+              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: counts.has(date) ? active ? theme.white : theme.teal : 'transparent' }} />
+              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: deadlineCounts.has(date) ? theme.gold : 'transparent' }} />
+            </View>
           </Pressable>;
         })}
+      </View>
+      <View style={[s.row, { justifyContent: 'center', flexWrap: 'wrap' }]}>
+        <Text style={[s.small, { color: theme.teal }]}>● Action dates</Text>
+        <Text style={s.small}><Text style={{ color: theme.gold }}>●</Text> Plan deadlines</Text>
       </View>
       <View style={{ alignItems: 'center' }}><Chip label="Today" onPress={() => setSelected(today())} /></View>
     </Card>
     <Heading>{dateLabel(selected)}</Heading>
+    {selectedDeadlines.map(group => <Card key={`deadline-${group.decisionId}`} soft>
+      <Text style={s.label}>Plan deadline · {group.title}</Text>
+      <Body>{group.completed === group.steps.length ? 'All actions complete.' : `${group.steps.length - group.completed} action${group.steps.length - group.completed === 1 ? '' : 's'} remaining.`}</Body>
+      <Button secondary label="View decision & plan" onPress={() => openDecision(group.decisionId)} />
+    </Card>)}
+    <Heading>Your ongoing task list{activeGroups.length > 0 && <Text style={goalTitle}> ({activeGroups.length})</Text>}</Heading>
     {followups.loading && <ActivityIndicator accessibilityLabel="Loading follow-ups" color={theme.teal} />}
     {followups.error ? <><Notice error>{followups.error}</Notice><Button secondary label="Try again" onPress={followups.refresh} /></> : null}
+    {plans.error ? <><Notice error>{plans.error}</Notice><Button secondary label="Reload plan details" onPress={plans.refresh} /></> : null}
     {!adding && error ? <Notice error>{error}</Notice> : null}
-    {rows.map(row => {
-      const action = plannedActions.get(row.id);
-      const isExpanded = expandedActions.includes(row.id);
-      const titleStyle = [s.title, { flex: 1, textDecorationLine: row.done ? 'line-through' as const : 'none' as const }];
-      return <Card key={row.id}>
-        <View style={s.row}>
-          <Pressable accessibilityRole="checkbox" accessibilityLabel={`Complete ${row.title}`} accessibilityState={{ checked: row.done, disabled: busy }} disabled={busy}
-            onPress={async () => { setBusy(true); setError(''); try { await followups.setDone(row.id, !row.done); } catch (e) { setError((e as { message?: string })?.message || 'Could not update follow-up.'); } finally { setBusy(false); } }}
-            style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, borderWidth: 1, borderColor: theme.border, backgroundColor: row.done ? theme.soft : theme.white }}>
-            {row.done && <Icon name="check" />}
-          </Pressable>
-          {action ? <Pressable accessibilityRole="button" accessibilityLabel={`${row.title}, ${isExpanded ? 'hide' : 'show'} details`}
-            accessibilityState={{ expanded: isExpanded }}
-            onPress={() => setExpandedActions(current => current.includes(row.id) ? current.filter(id => id !== row.id) : [...current, row.id])}
-            style={[s.between, { flex: 1, minHeight: 44 }]}>
-            <Text style={titleStyle}>{row.title}</Text><Icon name={isExpanded ? 'close' : 'plus'} size={17} />
-          </Pressable> : <Text style={titleStyle}>{row.title}</Text>}
-        </View>
-        {action ? isExpanded && <><Body>{action.details}</Body><PlanResources resources={action.resources} /></> : row.notes ? <Body>{row.notes}</Body> : null}
-        {(!action || isExpanded) && <Pressable accessibilityRole="button" accessibilityLabel="View decision and plan" onPress={() => openDecision(row.decision_id)} style={{ minHeight: 36, justifyContent: 'center' }}>
-          <Text style={[s.small, { color: theme.teal }]}>{data.decisions.find(d => d.id === row.decision_id)?.title || 'View decision & plan'}</Text>
-        </Pressable>}
-      </Card>;
-    })}
-    {!followups.loading && !followups.error && !rows.length && <Empty icon="calendar" title="No follow-ups for this day" text="Next steps from your saved decisions appear here." />}
-    <Button icon="plus" label="Add post-decision task" onPress={() => { setNewId(uid()); setDecisionId(''); setTitle(''); setNotes(''); setDueDate(selected); setError(''); setAdding(true); }} />
-    <Sheet visible={adding} title="Add post-decision task" close={() => { if (!busy) setAdding(false); }}>
-      <Heading>Which saved decision?</Heading>
-      {data.decisions.length ? <View style={s.wrap}>{data.decisions.map(d => <Chip key={d.id} label={d.title} selected={decisionId === d.id} onPress={() => { if (!busy) setDecisionId(d.id); }} />)}</View> : <Body>Save a decision first, then add its follow-ups here.</Body>}
-      <Field label="Follow-up *" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} placeholder="e.g. Contact the chosen supplier" />
-      <Field label="Due date *" value={dueDate} onChangeText={setDueDate} maxLength={10} editable={!busy} placeholder="YYYY-MM-DD" />
+    {activeGroups.map(renderGroup)}
+    {!followups.loading && !followups.error && !activeGroups.length && <Empty icon="check"
+      title={followups.data.length ? 'All caught up' : 'No actions yet'}
+       />}
+    {finishedGroups.length > 0 && <Button secondary label={showCompleted ? 'Hide completed actions' : `Show completed actions (${finishedGroups.length})`}
+      onPress={() => setShowCompleted(value => !value)} />}
+    {showCompleted && finishedGroups.map(renderGroup)}
+    {/* Steps are normally added from their goal; this covers saved decisions with no ongoing goal here. */}
+    {!activeGroups.length && data.decisions.length > 0 && <Button secondary icon="plus" label="Add a step to a saved decision" onPress={() => openAdd('', '')} />}
+    <Sheet visible={adding} title={addingFor ? `Add a step to ${addingFor} process` : 'Add a step'} close={() => { if (!busy) setAdding(false); }}>
+      {!addingFor && <><Heading>Which saved decision?</Heading>
+      {data.decisions.length ? <View style={s.wrap}>{data.decisions.map(d => <Chip key={d.id} label={d.title} selected={decisionId === d.id} onPress={() => { if (!busy) setDecisionId(d.id); }} />)}</View> : <Body>Save a decision first, then add its steps here.</Body>}</>}
+      <Field label="Step *" value={title} onChangeText={setTitle} maxLength={120} editable={!busy}  />
+      <Field label="Due date *" value={dueDate} onChangeText={setDueDate} maxLength={10} editable={!busy}  />
       <Field label="Notes" value={notes} onChangeText={setNotes} maxLength={2000} multiline editable={!busy} />
       {error ? <Notice error>{error}</Notice> : null}
-      <Button label="Save follow-up" busy={busy} disabled={!decisionId || !title.trim()} onPress={save} />
+      <Button label="Save step" busy={busy} disabled={!decisionId || !title.trim()} onPress={save} />
     </Sheet>
   </Page>;
 }

@@ -86,7 +86,7 @@ export function createDecisionPlanService(client: SupabaseClient<Database>) {
     const input = inputSnapshot(draft.input);
     const plan = parseDecisionPlan(draft.plan);
     if (plan.status !== 'ready') throw new Error('Complete the decision details before saving a recommendation.');
-    if (!validateFactors(draft.priorities)) throw new Error('Choose 2–8 factors totaling 100%.');
+    if (!validateFactors(draft.priorities)) throw new Error('Choose 2–8 factors rated from 0 to 100.');
     const priorities = draft.priorities.map(({ id, name, description, color, weight }) => ({ id, name, description, color, weight }));
     if (draft.inputKey !== planInputKey({ ...input, factors: priorities })) {
       throw new Error('The decision details changed. Generate a fresh recommendation.');

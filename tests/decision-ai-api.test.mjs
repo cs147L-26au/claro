@@ -1,3 +1,4 @@
+import { brief, SHORT_REASON, SHORT_SUMMARY } from '../server/priorities.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateDecisionPriorities, validateDecisionRequest, validateDecisionResult } from '../server/decision-priorities.mjs';
@@ -57,7 +58,8 @@ test('decision generation sends only decision details and requests new criteria 
       return completion();
     },
   });
-  assert.deepEqual(actual, result);
+  // The server trims AI explanations to one short sentence.
+  assert.deepEqual(actual, { ...result, summary: brief(result.summary, SHORT_SUMMARY), factors: result.factors.map(f => ({ ...f, reason: brief(f.reason, SHORT_REASON) })) });
 });
 
 test('decision results reject malformed criteria, duplicate names, unsafe IDs, and invalid allocations', () => {
@@ -72,11 +74,14 @@ test('decision results reject malformed criteria, duplicate names, unsafe IDs, a
     changedFirst({ name: ' ' }), changedFirst({ name: 'x'.repeat(41) }),
     changedFirst({ description: '' }), changedFirst({ description: 'x'.repeat(141) }),
     changedFirst({ reason: ' ' }), changedFirst({ reason: 'x'.repeat(801) }),
-    changedFirst({ weight: 39 }), changedFirst({ weight: 40.5 }), changedFirst({ weight: '40' }),
+    changedFirst({ weight: 40.5 }), changedFirst({ weight: '40' }),
     changedFirst({ weight: -1 }), changedFirst({ weight: 101 }),
   ];
   for (const value of invalid) assert.throws(() => validateDecisionResult(value), e => e.status === 502);
-  assert.deepEqual(validateDecisionResult({ ...result, extra: 'omitted', factors: result.factors.map(f => ({ ...f, color: '#ff0000' })) }), result);
+  assert.deepEqual(validateDecisionResult({ ...result, extra: 'omitted', factors: result.factors.map(f => ({ ...f, color: '#ff0000' })) }),
+    { ...result, summary: brief(result.summary, SHORT_SUMMARY), factors: result.factors.map(f => ({ ...f, reason: brief(f.reason, SHORT_REASON) })) });
+  // Ratings are independent; they no longer need to total 100.
+  assert.equal(validateDecisionResult(changedFirst({ weight: 95 })).factors[0].weight, 95);
 });
 
 test('decision provider failures are classified without leaking provider response text', async () => {

@@ -589,4 +589,223 @@ revoke all on function public.save_task_decision_plan(text, text, jsonb, jsonb, 
 grant execute on function public.save_task_decision_plan(text, text, jsonb, jsonb, jsonb, uuid),
   public.accept_task_decision_plan(text, text, date, uuid) to authenticated;
 
+-- 202611300001_business_profiles.sql
+-- One business profile per account, created during onboarding right after sign-up.
+-- onboarded_at stays null until the owner saves (or postpones) the co-created plan.
+-- Safe to re-run in the SQL Editor: existing rows are kept and policies are recreated.
+create table if not exists public.business_profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  name text not null check (length(btrim(name)) between 1 and 80),
+  owner_name text not null default '' check (length(owner_name) <= 60),
+  industry text not null default '' check (length(industry) <= 80),
+  stage text not null default '' check (length(stage) <= 40),
+  plan_summary text not null default '' check (length(plan_summary) <= 1200),
+  plan_goals text[] not null default '{}' check (cardinality(plan_goals) <= 6),
+  onboarded_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.business_profiles enable row level security;
+drop policy if exists claro_business_profiles_owner on public.business_profiles;
+drop policy if exists claro_business_profiles_guard on public.business_profiles;
+create policy claro_business_profiles_owner on public.business_profiles for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy claro_business_profiles_guard on public.business_profiles as restrictive for all to public
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+revoke all on public.business_profiles from anon;
+grant select, insert, update on public.business_profiles to authenticated;
+
+-- Make the new table visible to the app's API right away instead of waiting for a cache refresh.
+notify pgrst, 'reload schema';
+
+-- 202611300002_independent_priority_scores.sql
+create or replace function public.save_priorities(p_factors jsonb, p_task_id text default null, p_expected_user_id uuid default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := auth.uid();
+  active_count integer;
+begin
+  if actor is null then raise exception 'Sign in to save priorities.' using errcode = '42501'; end if;
+  if p_expected_user_id is not null and p_expected_user_id <> actor then
+    raise exception 'Your account changed. Reopen the screen before saving.' using errcode = '42501';
+  end if;
+  -- Serialize saves/reverts for the account, including the first save (no rows yet).
+  perform 1 from auth.users where id = actor for update;
+  if p_task_id is not null and not exists (
+    select 1 from public.tasks where id = p_task_id and user_id = actor
+  ) then raise exception 'Task not found in your account.' using errcode = '42501'; end if;
+  if p_factors is null or jsonb_typeof(p_factors) <> 'array' then
+    raise exception 'Expected a priority array.';
+  end if;
+  -- Empty task overrides mean follow universal. Universal can never be empty.
+  if p_task_id is not null and jsonb_array_length(p_factors) = 0 then
+    delete from public.task_priorities where task_id = p_task_id and user_id = actor;
+    return;
+  end if;
+  select count(*) into active_count from jsonb_array_elements(p_factors) f
+    where not coalesce((f->>'excluded')::boolean, false);
+  if active_count < 2 or active_count > 8 or
+    exists (select 1 from jsonb_array_elements(p_factors) f where
+      jsonb_typeof(f->'weight') is distinct from 'number' or
+      (f->>'weight')::numeric <> trunc((f->>'weight')::numeric) or
+      (f->>'weight')::numeric not between 0 and 100 or
+      (coalesce((f->>'excluded')::boolean, false) and ((f->>'weight')::numeric <> 0 or p_task_id is null))) or
+    (select count(distinct f->>'factor') from jsonb_array_elements(p_factors) f) <> jsonb_array_length(p_factors) or
+    (select count(distinct lower(btrim(f->>'name'))) from jsonb_array_elements(p_factors) f
+      where not coalesce((f->>'excluded')::boolean, false)) <> active_count then
+    raise exception 'Use 2–8 unique factors rated from 0 to 100.';
+  end if;
+  if p_task_id is null then
+    delete from public.universal_priorities where user_id = actor;
+    insert into public.universal_priorities(user_id, factor, weight, sort_order, name, description, color)
+      select actor, f->>'factor', (f->>'weight')::integer, ordinality::integer - 1,
+        btrim(f->>'name'), coalesce(f->>'description', ''), f->>'color'
+      from jsonb_array_elements(p_factors) with ordinality as rows(f, ordinality);
+  else
+    delete from public.task_priorities where task_id = p_task_id and user_id = actor;
+    insert into public.task_priorities(task_id, user_id, factor, weight, sort_order, name, description, color, excluded)
+      select p_task_id, actor, f->>'factor', (f->>'weight')::integer, ordinality::integer - 1,
+        btrim(f->>'name'), coalesce(f->>'description', ''), f->>'color', coalesce((f->>'excluded')::boolean, false)
+      from jsonb_array_elements(p_factors) with ordinality as rows(f, ordinality);
+  end if;
+end;
+$$;
+
+create or replace function public.claro_valid_snapshot(value jsonb) returns boolean
+language plpgsql immutable set search_path = '' as $$
+declare item jsonb; keys text[] := '{}';
+begin
+  if value is null or jsonb_typeof(value) <> 'array' then return false; end if;
+  if jsonb_array_length(value) < 1 or jsonb_array_length(value) > 32 then return false; end if;
+  for item in select * from jsonb_array_elements(value) loop
+    if jsonb_typeof(item) <> 'object' or
+      jsonb_typeof(item->'id') is distinct from 'string' or length(btrim(item->>'id')) = 0 or
+      item->>'id' = any(keys) or
+      jsonb_typeof(item->'name') is distinct from 'string' or length(btrim(item->>'name')) = 0 or
+      jsonb_typeof(item->'description') is distinct from 'string' or
+      jsonb_typeof(item->'color') is distinct from 'string' or (item->>'color') !~ '^#[0-9a-fA-F]{6}$' or
+      jsonb_typeof(item->'weight') is distinct from 'number' then return false; end if;
+    if (item->>'weight')::numeric not between 0 and 100 or
+      (item->>'weight')::numeric <> trunc((item->>'weight')::numeric) then return false; end if;
+    keys := array_append(keys, item->>'id');
+  end loop;
+  return true;
+end;
+$$;
+
+create or replace function public.claro_plan_current_priorities(p_task_id text, p_user_id uuid)
+returns jsonb language sql stable set search_path = '' as $$
+  with overrides as (
+    select * from public.task_priorities where task_id = p_task_id and user_id = p_user_id and not inherited
+  ), merged as (
+    select coalesce(o.factor, u.factor) as factor, coalesce(o.weight, u.weight) as weight,
+      coalesce(o.name, u.name) as name, coalesce(o.description, u.description) as description,
+      coalesce(o.color, u.color) as color, coalesce(o.excluded, false) as excluded,
+      coalesce(u.sort_order, 2147483647) as universal_order, o.sort_order as override_order
+    from (select * from public.universal_priorities where user_id = p_user_id) u
+    full join overrides o on o.factor = u.factor
+  ) select coalesce(jsonb_agg(jsonb_build_object('id', factor, 'name', name, 'description', description,
+    'color', color, 'weight', weight)
+    order by factor collate "C"), '[]'::jsonb) from merged where not excluded;
+$$;
+
+-- 202612020001_flexible_plan_windows.sql
+-- Version 2 uses sparse, ordered work windows, not one task for every calendar day.
+-- Legacy plans keep their original validation and dates. Acceptance already uses
+-- explicit day offsets, so IDs and completion records stay unchanged. Windows
+-- and effort/wait estimates persist in plan JSON; due_date remains the start anchor.
+
+create or replace function public.claro_plan_action_notes(action jsonb)
+returns text language sql immutable set search_path = '' as $$
+  select (action->>'details') ||
+    case when coalesce(action->>'effort', '') <> '' then E'\n\nEstimated effort: ' || (action->>'effort') else '' end ||
+    case when coalesce(action->>'waiting', '') <> '' then E'\n\nWaiting: ' || (action->>'waiting') else '' end || coalesce(E'\n\n' || string_agg(
+    (resource->>'label') || ': ' || (resource->>'value') ||
+    case when resource->>'sourceUrl' <> '' and resource->>'sourceUrl' <> resource->>'value'
+      then E'\nSource: ' || (resource->>'sourceUrl') else '' end, E'\n\n' order by ordinality), '')
+  from jsonb_array_elements(action->'resources') with ordinality as items(resource, ordinality);
+$$;
+
+create or replace function public.claro_valid_decision_plan(value jsonb)
+returns boolean language plpgsql immutable set search_path = '' as $$
+declare rec jsonb; item jsonb; resource jsonb; day_value jsonb; action jsonb;
+  day_number integer := 0; previous_day integer := 0; end_day integer; latest_end integer := 0;
+  day_count integer := 0; action_count integer := 0; duration integer;
+  flexible boolean := coalesce(value->'scheduleVersion' = '2'::jsonb, false); source_urls text[] := '{}';
+begin
+  if value is null or jsonb_typeof(value) is distinct from 'object' or length(value::text) > 250000 or
+    value->>'status' is distinct from 'ready' or jsonb_typeof(value->'questions') is distinct from 'array' or
+    jsonb_array_length(value->'questions') <> 0 or
+    jsonb_typeof(value->'durationDays') is distinct from 'number' or
+    (value->>'durationDays')::numeric <> trunc((value->>'durationDays')::numeric) then return false; end if;
+  duration := (value->>'durationDays')::integer;
+  if duration not between 1 and (case when flexible then 90 else 30 end) or not public.claro_plan_text(value->'scheduleReason', 1, 400) or
+    jsonb_typeof(value->'sources') is distinct from 'array' or jsonb_array_length(value->'sources') not between 1 and 12 or
+    jsonb_typeof(value->'assumptions') is distinct from 'array' or jsonb_array_length(value->'assumptions') > 5 or
+    jsonb_typeof(value->'days') is distinct from 'array' then return false; end if;
+  if (value ? 'scheduleVersion' and not flexible) or
+    (flexible and jsonb_array_length(value->'days') not between 1 and 6) or
+    (not flexible and jsonb_array_length(value->'days') <> duration) then return false; end if;
+  for item in select * from jsonb_array_elements(value->'sources') loop
+    if not public.claro_plan_text(item->'title', 1, 160) or not public.claro_plan_url(item->'url') or
+      item->>'url' = any(source_urls) then return false; end if;
+    source_urls := array_append(source_urls, item->>'url');
+  end loop;
+  for item in select * from jsonb_array_elements(value->'assumptions') loop
+    if not public.claro_plan_text(item, 1, 300) then return false; end if;
+  end loop;
+  rec := value->'recommendation';
+  if jsonb_typeof(rec) is distinct from 'object' or
+    not public.claro_plan_text(rec->'name', 1, 120) or not public.claro_plan_text(rec->'headline', 1, 180) or
+    not public.claro_plan_text(rec->'reason', 1, 700) or not public.claro_plan_text(rec->'tradeoff', 1, 400) or
+    not public.claro_plan_url(rec->'website') or not (rec->>'website' = any(source_urls)) or
+    jsonb_typeof(rec->'contacts') is distinct from 'array' or jsonb_array_length(rec->'contacts') not between 1 and 4 or
+    jsonb_typeof(rec->'specs') is distinct from 'array' or jsonb_array_length(rec->'specs') > 6 then return false; end if;
+  for resource in select * from jsonb_array_elements(rec->'contacts') loop
+    if not public.claro_plan_resource(resource) or
+      (resource->>'sourceUrl' <> '' and not (resource->>'sourceUrl' = any(source_urls))) or
+      (resource->>'kind' = 'link' and not (resource->>'value' = any(source_urls))) then return false; end if;
+  end loop;
+  for item in select * from jsonb_array_elements(rec->'specs') loop
+    if not public.claro_plan_text(item->'label', 1, 80) or not public.claro_plan_text(item->'value', 1, 300) or
+      not public.claro_plan_url(item->'sourceUrl') or not (item->>'sourceUrl' = any(source_urls)) then return false; end if;
+  end loop;
+  for day_value in select * from jsonb_array_elements(value->'days') loop
+    day_count := day_count + 1;
+    if jsonb_typeof(day_value->'day') is distinct from 'number' or
+      (day_value->>'day')::numeric <> trunc((day_value->>'day')::numeric) or
+      jsonb_typeof(day_value->'actions') is distinct from 'array' or jsonb_array_length(day_value->'actions') not between 1 and 2 then return false; end if;
+    day_number := (day_value->>'day')::integer;
+    if flexible then
+      if jsonb_typeof(day_value->'endDay') is distinct from 'number' or
+        (day_value->>'endDay')::numeric <> trunc((day_value->>'endDay')::numeric) then return false; end if;
+      end_day := (day_value->>'endDay')::integer;
+    else
+      end_day := day_number;
+      if day_number <> day_count then return false; end if;
+    end if;
+    if day_number <= previous_day or end_day < day_number or end_day > duration or
+      (day_count = 1 and day_number <> 1) then return false; end if;
+    previous_day := day_number; latest_end := greatest(latest_end, end_day);
+    for action in select * from jsonb_array_elements(day_value->'actions') loop
+      action_count := action_count + 1;
+      if flexible and (not public.claro_plan_text(action->'effort', 1, 80) or
+        not public.claro_plan_text(action->'waiting', 0, 240)) then return false; end if;
+      if not public.claro_plan_text(action->'title', 1, 120) or not public.claro_plan_text(action->'details', 1, 700) or
+        jsonb_typeof(action->'resources') is distinct from 'array' or jsonb_array_length(action->'resources') > 4 then return false; end if;
+      for resource in select * from jsonb_array_elements(action->'resources') loop
+        if not public.claro_plan_resource(resource) or
+          (resource->>'sourceUrl' <> '' and not (resource->>'sourceUrl' = any(source_urls))) or
+          (resource->>'kind' = 'link' and not (resource->>'value' = any(source_urls))) then return false; end if;
+      end loop;
+      -- Never truncate information the owner needs to execute a step.
+      if length(public.claro_plan_action_notes(action)) > 2000 then return false; end if;
+    end loop;
+  end loop;
+  if latest_end <> duration or (flexible and action_count > 8) then return false; end if;
+  return true;
+exception when others then return false;
+end;
+$$;
+
 commit;

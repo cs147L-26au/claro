@@ -1,7 +1,8 @@
+import { deadlineSelectionLabel, readDeadlineSelection } from '../../lib/deadline-selection';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Body, Button, Card, Chip, Empty, Heading, Icon, Notice, Page, s, theme } from '../../components/ui';
+import { Body, Heading, Button, Card, Chip, Empty, Icon, Notice, Page, s, theme } from '../../components/ui';
 import { useStore } from '../../lib/store';
 import { useAcceptedTaskPlans } from '../../lib/decision-plans';
 import { dateLabel } from '../../lib/model';
@@ -39,8 +40,8 @@ export default function Tasks() {
     {error ? <Notice error>{error}</Notice> : null}
     {tasks.map(t => <Card key={t.id}><View style={s.row}>
       <Pressable accessibilityRole="checkbox" accessibilityLabel={`Complete ${t.title}`} accessibilityState={{ checked: t.done, disabled: busy }} disabled={busy} onPress={() => toggle(t.id)} style={{ width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }}><View style={{ width: 25, height: 25, borderRadius: 8, borderWidth: 1.5, borderColor: theme.teal, backgroundColor: t.done ? theme.teal : 'white', alignItems: 'center', justifyContent: 'center' }}>{t.done && <Icon name="check" color="white" size={17} />}</View></Pressable>
-      <Pressable accessibilityRole="button" onPress={() => openTask(t.id)} style={{ flex: 1, gap: 5 }}><Text style={[s.title, t.done && { textDecorationLine: 'line-through', color: theme.muted }]}>{t.title}</Text>{t.notes ? <Text numberOfLines={2} style={s.body}>{t.notes}</Text> : null}<Text style={[s.small, plannedTasks.has(t.id) && { color: theme.teal }]}>{plannedTasks.has(t.id) ? 'Plan scheduled' : t.dueDate ? dateLabel(t.dueDate) : 'No deadline'}</Text></Pressable><Icon name="arrow" size={18} />
+      <Pressable accessibilityRole="button" onPress={() => openTask(t.id)} style={{ flex: 1, gap: 5 }}><Text style={[s.title, t.done && { textDecorationLine: 'line-through', color: theme.ink }]}>{t.title}</Text>{t.notes ? <Text numberOfLines={2} style={s.body}>{t.notes}</Text> : null}<Text style={[s.small, plannedTasks.has(t.id) && { color: theme.teal }]}>{plannedTasks.has(t.id) ? 'Plan scheduled' : deadlineSelectionLabel(readDeadlineSelection(t.notes, t.dueDate).selection)}</Text></Pressable><Icon name="arrow" size={18} />
     </View></Card>)}
-    {!tasks.length && <Empty icon="tasks" title={filter === 'Done' ? 'Decisions completed' : 'A fresh page'} text={filter === 'Done' ? 'Completed tasks will appear here.' : 'Add a decision you need to make, then choose what matters most.'} />}
+    {!tasks.length && <Empty icon="tasks" title={filter === 'Done' ? 'No completed tasks' : filter === 'Open' ? 'No open tasks' : 'No tasks yet'}  />}
   </Page>;
 }

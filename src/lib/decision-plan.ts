@@ -2,14 +2,15 @@ import type { Factor } from './model.ts';
 import { validDate } from './model.ts';
 
 export type PlanResource = { label: string; kind: 'link' | 'email' | 'phone' | 'text'; value: string; sourceUrl: string };
-export type PlanAction = { title: string; details: string; resources: PlanResource[] };
-export type PlanDay = { day: number; actions: PlanAction[] };
+export type PlanAction = { title: string; details: string; resources: PlanResource[]; effort?: string; waiting?: string };
+export type PlanDay = { day: number; endDay?: number; actions: PlanAction[] };
 export type PlanSource = { title: string; url: string };
 export type PlanRecommendation = {
   name: string; headline: string; reason: string; tradeoff: string; website: string;
   contacts: PlanResource[]; specs: { label: string; value: string; sourceUrl: string }[];
 };
 export type ReadyDecisionPlan = {
+  scheduleVersion?: 2;
   status: 'ready'; questions: string[]; recommendation: PlanRecommendation;
   durationDays: number; scheduleReason: string; days: PlanDay[]; sources: PlanSource[]; assumptions: string[];
 };
@@ -100,9 +101,11 @@ export function parseDecisionPlan(value: unknown): DecisionPlan {
     return { status: 'needs_info', questions: list(plan.questions, 1, 3, 'questions').map((item, index) => text(item, 240, `questions[${index}]`)),
       recommendation: null, durationDays: 0, scheduleReason, days: [], sources, assumptions };
   }
+  const flexible = plan.scheduleVersion === 2;
+  if (plan.scheduleVersion !== undefined && !flexible) throw invalid('scheduleVersion');
   if (plan.status !== 'ready') throw invalid('status', 'invalid_status');
   if (!Number.isInteger(plan.durationDays) || (plan.durationDays as number) < 1 ||
-      (plan.durationDays as number) > 30) throw invalid('durationDays', 'invalid_duration');
+      (plan.durationDays as number) > (flexible ? 90 : 30)) throw invalid('durationDays', 'invalid_duration');
   if (!sources.length) throw invalid('sources', 'missing_source');
   list(plan.questions, 0, 0, 'questions');
   const rec = object(plan.recommendation, 'recommendation');
@@ -119,32 +122,42 @@ export function parseDecisionPlan(value: unknown): DecisionPlan {
     }),
   };
   const durationDays = plan.durationDays as number;
-  const days = list(plan.days, durationDays, durationDays, 'days').map((value, index) => {
+  let previousDay = 0;
+  let latestEnd = 0;
+  let actionCount = 0;
+  const days = list(plan.days, flexible ? 1 : durationDays, flexible ? 6 : durationDays, 'days').map((value, index) => {
     const dayPath = `days[${index}]`;
     const day = object(value, dayPath);
-    if (day.day !== index + 1) throw invalid(`${dayPath}.day`, 'non_consecutive_days');
-    return { day: index + 1, actions: list(day.actions, 1, 2, `${dayPath}.actions`).map((value, actionIndex) => {
+    const start = day.day as number;
+    const end = flexible ? day.endDay as number : start;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start <= previousDay || end < start || end > durationDays ||
+        (!flexible && start !== index + 1) || (index === 0 && start !== 1)) throw invalid(dayPath, 'invalid_window');
+    previousDay = start; latestEnd = Math.max(latestEnd, end);
+    return { day: start, ...(flexible ? { endDay: end } : {}), actions: list(day.actions, 1, 2, `${dayPath}.actions`).map((value, actionIndex) => {
       const path = `${dayPath}.actions[${actionIndex}]`;
       const action = object(value, path);
-      const parsed = { title: text(action.title, 120, `${path}.title`), details: text(action.details, 700, `${path}.details`),
-        resources: list(action.resources, 0, 4, `${path}.resources`).map((item, resourceIndex) => resource(item, `${path}.resources[${resourceIndex}]`)) };
-      if (planActionNotes(parsed).length > 2000) throw invalid(path, 'action_notes_too_long');
+      actionCount++;
+      const parsed = { title: text(action.title, 120, `${path}.title`), details: text(action.details, 700, `${path}.details`), resources: list(action.resources, 0, 4, `${path}.resources`).map((item, i) => resource(item, `${path}.resources[${i}]`)),
+        ...(flexible ? { effort: text(action.effort, 80, `${path}.effort`), waiting: text(action.waiting, 240, `${path}.waiting`, true) } : {}) };
+      if (planActionNotes(parsed).length > 2000) throw invalid(dayPath, 'invalid_window');
       return parsed;
     }) };
   });
+  if (latestEnd !== durationDays || (flexible && actionCount > 8)) throw invalid('days', 'invalid_schedule');
   const known = new Set(sources.map(source => source.url));
   const resources = [...recommendation.contacts, ...days.flatMap(day => day.actions.flatMap(action => action.resources))];
   if (!known.has(recommendation.website)) throw invalid('recommendation.website', 'missing_source');
   if (recommendation.specs.some(spec => !known.has(spec.sourceUrl))) throw invalid('recommendation.specs.sourceUrl', 'missing_source');
   if (resources.some(item => (item.sourceUrl && !known.has(item.sourceUrl)) || (item.kind === 'link' && !known.has(item.value))))
     throw invalid('resources.sourceUrl', 'missing_source');
-  return { status: 'ready', questions: [], recommendation, durationDays, scheduleReason, days, sources, assumptions };
+  return { status: 'ready', ...(flexible ? { scheduleVersion: 2 as const } : {}), questions: [], recommendation, durationDays, scheduleReason, days, sources, assumptions };
 }
 
 /** The entire action detail/resources payload is kept on its calendar item. */
 export function planActionNotes(action: PlanAction): string {
   const resources = action.resources.map(item => `${item.label}: ${item.value}${item.sourceUrl && item.sourceUrl !== item.value ? `\nSource: ${item.sourceUrl}` : ''}`);
-  return action.details + (resources.length ? `\n\n${resources.join('\n\n')}` : '');
+  return action.details + (action.effort ? `\n\nEstimated effort: ${action.effort}` : '') +
+    (action.waiting ? `\n\nWaiting: ${action.waiting}` : '') + (resources.length ? `\n\n${resources.join('\n\n')}` : '');
 }
 
 /** Date-only arithmetic is independent of daylight-saving time and host timezone. */
