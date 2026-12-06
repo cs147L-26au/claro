@@ -10,6 +10,7 @@ import { ActionDetails } from '../../components/ActionDetails';
 import { ChecklistStack } from '../../components/ChecklistStack';
 import { useStore } from '../../lib/store';
 import { dateLabel, today, uid, validDate } from '../../lib/model';
+import { calendarMonthDays } from '../../lib/deadline-selection';
 import { groupCalendarActions, splitFinishedGroups, type CalendarActionGroup } from '../../lib/calendar-actions';
 
 export default function Calendar() {
@@ -19,6 +20,7 @@ export default function Calendar() {
   const [year, month] = selected.split('-').map(Number);
   const days = new Date(year, month, 0).getDate();
   const prefix = selected.slice(0, 7);
+  const monthDays = calendarMonthDays(prefix);
   const followups = usePostDecisionTasks();
   const { data } = useStore();
   const plans = useAcceptedTaskPlans();
@@ -137,22 +139,23 @@ export default function Calendar() {
         <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[s.title, { flex: 1, textAlign: 'center', color: theme.teal }]}>{new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Text>
         <IconButton name="arrow" label="Next month" onPress={() => moveMonth(1)} />
       </View>
-      <View style={{ flexDirection: 'row' }}>{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, i) => <Text key={i} style={[s.small, { width: `${100 / 7}%`, textAlign: 'center' }]}>{day}</Text>)}</View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {Array.from({ length: new Date(year, month - 1, 1).getDay() }, (_, i) => <View key={`blank-${i}`} style={{ width: `${100 / 7}%` }} />)}
-        {Array.from({ length: days }, (_, i) => {
-          const date = `${prefix}-${String(i + 1).padStart(2, '0')}`;
-          const active = selected === date;
-          return <Pressable key={date} accessibilityRole="button" accessibilityLabel={`${dateLabel(date)}, ${counts.get(date) || 0} open actions, ${deadlineCounts.get(date) || 0} plan deadlines`}
-            accessibilityState={{ selected: active }} onPress={() => setSelected(date)}
-            style={{ width: `${100 / 7}%`, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 16, backgroundColor: active ? theme.teal : date === today() ? theme.soft : 'transparent', gap: 4 }}>
-            <Text style={[s.label, { color: active ? theme.white : theme.ink }]}>{i + 1}</Text>
-            <View style={{ flexDirection: 'row', gap: 3 }}>
-              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: counts.has(date) ? active ? theme.white : theme.teal : 'transparent' }} />
-              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: deadlineCounts.has(date) ? theme.gold : 'transparent' }} />
-            </View>
-          </Pressable>;
-        })}
+      <View style={{ flexDirection: 'row' }}>{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, i) => <Text key={i} style={[s.small, { flex: 1, minWidth: 0, textAlign: 'center' }]}>{day}</Text>)}</View>
+      <View>
+        {Array.from({ length: monthDays.length / 7 }, (_, week) => <View key={week} style={{ flexDirection: 'row' }}>
+          {monthDays.slice(week * 7, week * 7 + 7).map((date, column) => {
+            if (!date) return <View key={column} style={{ flex: 1, minWidth: 0 }} />;
+            const active = selected === date;
+            return <Pressable key={date} accessibilityRole="button" accessibilityLabel={`${dateLabel(date)}, ${counts.get(date) || 0} open actions, ${deadlineCounts.get(date) || 0} plan deadlines`}
+              accessibilityState={{ selected: active }} onPress={() => setSelected(date)}
+              style={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 16, backgroundColor: active ? theme.teal : date === today() ? theme.soft : 'transparent', gap: 4 }}>
+              <Text style={[s.label, { color: active ? theme.white : theme.ink }]}>{Number(date.slice(-2))}</Text>
+              <View style={{ flexDirection: 'row', gap: 3 }}>
+                <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: counts.has(date) ? active ? theme.white : theme.teal : 'transparent' }} />
+                <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: deadlineCounts.has(date) ? theme.gold : 'transparent' }} />
+              </View>
+            </Pressable>;
+          })}
+        </View>)}
       </View>
       <View style={[s.row, { justifyContent: 'center', flexWrap: 'wrap' }]}>
         <Text style={[s.small, { color: theme.teal }]}>● Action dates</Text>
