@@ -41,7 +41,7 @@ test('malformed analysis cannot enter the review or persistence flow', () => {
   ]) assert.throws(() => parseDecisionSuggestion(result), /incomplete/);
 });
 
-test('review sliders preserve tailored factors and explanations while rebalancing to 100', () => {
+test('review sliders preserve tailored factors and explanations with independent ratings', () => {
   const result = parseDecisionSuggestion(suggestion);
   const adjusted = setImportance(result.factors, 'budget-fit', 60);
   assert.deepEqual(adjusted.map(f => f.weight), [45, 35, 60]);

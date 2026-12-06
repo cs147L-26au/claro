@@ -1,20 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultFactors, initialData, normalize, rebalance, parseStoredData, validDate } from '../src/lib/model.ts';
-
-test('every slider position preserves the requested share and an exact total of 100', () => {
-  for (const selected of defaultFactors) for (let weight = 0; weight <= 100; weight++) {
-    const next = rebalance(defaultFactors, selected.id, weight);
-    assert.equal(next.find(f => f.id === selected.id).weight, weight);
-    assert.equal(next.reduce((n, f) => n + f.weight, 0), 100);
-    assert.ok(next.every(f => Number.isInteger(f.weight) && f.weight >= 0));
-  }
-});
-test('rebalancing away from 100% distributes the remaining share even when other weights are zero', () => {
-  const concentrated = rebalance(defaultFactors, 'cost', 100);
-  const next = rebalance(concentrated, 'cost', 20);
-  assert.deepEqual(next.map(f => f.weight), [20, 20, 20, 20, 20]);
-});
+import { defaultFactors, initialData, normalize, setImportance, parseStoredData, validDate } from '../src/lib/model.ts';
 test('removing a factor and rounding still preserves total', () => {
   assert.equal(normalize(defaultFactors.slice(1)).reduce((n, f) => n + f.weight, 0), 100);
   assert.deepEqual(normalize(defaultFactors.slice(0, 3).map(f => ({ ...f, weight: 0 }))).map(f => f.weight), [34, 33, 33]);
@@ -25,7 +11,7 @@ test('invalid calendar dates are rejected', () => {
 });
 test('saved decisions round-trip with their original priority snapshot', () => {
   const decision = { id: 'd1', title: 'Coffee supplier', category: 'Suppliers', choice: 'Local roaster', notes: 'Reliable delivery', alternatives: ['Wholesale'], reviewDate: '2026-11-19', status: 'active', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), priorities: defaultFactors };
-  const saved = { ...initialData, decisions: [decision], factors: rebalance(defaultFactors, 'cost', 75) };
+  const saved = { ...initialData, decisions: [decision], factors: setImportance(defaultFactors, 'cost', 75) };
   const restored = parseStoredData(JSON.stringify(saved));
   assert.equal(restored.factors[0].weight, 75);
   assert.equal(restored.decisions[0].priorities[0].weight, 30);
