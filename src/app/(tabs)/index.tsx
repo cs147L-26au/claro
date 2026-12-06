@@ -8,7 +8,7 @@ import { UpcomingFollowUps } from '../../components/UpcomingFollowUps';
 
 export default function Home() {
   const { width } = useWindowDimensions();
-  const isWide = width >= 900;
+  const isWide = width >= 1000;
   const { data } = useStore();
   const { business, schemaMissing } = useBusiness();
   const open = data.tasks.filter(t => !t.done);

@@ -4,9 +4,16 @@ import { Icon, IconName, theme } from '../../components/ui';
 
 export default function TabLayout() {
   const { width } = useWindowDimensions();
+  const desktop = width >= 1000;
   return <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: theme.teal, tabBarInactiveTintColor: theme.ink,
-    tabBarStyle: { backgroundColor: theme.bg, borderTopColor: theme.border, paddingTop: 8, height: 85, paddingBottom: 20, paddingHorizontal: Math.max(0, (width - 960) / 2) },
-    tabBarLabelStyle: { fontSize: 12, marginTop: 3 }, tabBarItemStyle: { flex: 1 }, tabBarLabelPosition: 'below-icon',
+    tabBarPosition: desktop ? 'left' : 'bottom',
+    tabBarStyle: desktop
+      ? { width: 216, backgroundColor: theme.bg, borderRightColor: theme.border, borderRightWidth: 1, paddingTop: 32, paddingHorizontal: 12 }
+      : { backgroundColor: theme.bg, borderTopColor: theme.border, paddingTop: 8, height: 85, paddingBottom: 20 },
+    tabBarLabelStyle: { fontSize: desktop ? 15 : 12, marginTop: desktop ? 0 : 3 },
+    tabBarItemStyle: desktop ? { flex: 0, height: 56, marginBottom: 8, borderRadius: 16 } : { flex: 1 },
+    tabBarLabelPosition: desktop ? 'beside-icon' : 'below-icon',
+    tabBarActiveBackgroundColor: desktop ? theme.soft : undefined,
     tabBarHideOnKeyboard: true,
   }}>
     {([['index', 'Home', 'home'], ['tasks', 'Task', 'tasks'], ['priorities', 'Priorities', 'priorities'], ['calendar', 'Calendar', 'calendar']] as const).map(([name, title, icon]) =>

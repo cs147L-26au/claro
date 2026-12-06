@@ -33,18 +33,20 @@ export function Brand({ title = 'Claro' }: { title?: string }) {
 }
 export function Page({ children, title, back, action, onBack, footer, wide = false }: { children: React.ReactNode; title: string; back?: boolean; action?: React.ReactNode; onBack?: () => void; footer?: React.ReactNode; wide?: boolean }) {
   const { width } = useWindowDimensions();
-  const maxWidth = width >= 900 ? (wide ? 1120 : 800) : 600;
+  const desktop = width >= 1000;
+  const maxWidth = desktop ? (wide ? undefined : 900) : 600;
+  const paddingHorizontal = desktop ? 40 : 24;
   return <SafeAreaView style={s.safe} edges={footer ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[s.header, { maxWidth, paddingHorizontal: 24 }]}>
-        <View style={s.headerSide}>{back && <IconButton name="back" label="Go back" onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} />}</View>
+      <View style={[s.header, { maxWidth, paddingHorizontal }]}>
+        <View style={[s.headerSide, desktop && !back && { display: 'none' }]}>{back && <IconButton name="back" label="Go back" onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} />}</View>
         {back ? <Text numberOfLines={2} style={[s.heading, { flex: 1, textAlign: 'center', paddingHorizontal: 4 }]}>{title}</Text> : <Brand title={title} />}<View style={s.headerSide}>{action}</View>
       </View>
-      <ScrollView contentContainerStyle={[s.page, { maxWidth }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <ScrollView contentContainerStyle={[s.page, { maxWidth, paddingHorizontal }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         {children}
       </ScrollView>
       {footer ? <View style={{ borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.bg }}>
-        <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 10, gap: 8 }}>{footer}</View>
+        <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal, paddingVertical: 10, gap: 8 }}>{footer}</View>
       </View> : null}
     </KeyboardAvoidingView>
   </SafeAreaView>;

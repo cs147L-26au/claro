@@ -12,6 +12,7 @@ export function DeadlineField({ value, onChange, editable = true }: {
   const [draft, setDraft] = useState<DeadlineSelection>(value);
   const [month, setMonth] = useState(today().slice(0, 7));
   const currentDay = today();
+  const monthDays = calendarMonthDays(month);
   const ready = validDeadlineSelection(draft) && (draft.mode === 'none' || draft.end >= currentDay && (!draft.start || draft.start >= currentDay));
   function show() {
     setDraft(value.mode === 'none' ? { mode: 'date', start: '', end: '' } : value);
@@ -42,20 +43,22 @@ export function DeadlineField({ value, onChange, editable = true }: {
           <Text accessibilityRole="header" style={[s.title, { flex: 1, textAlign: 'center' }]}>{new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Text>
           <IconButton name="arrow" label="Next month" onPress={() => setMonth(shiftCalendarMonth(month, 1))} />
         </View>
-        <View style={{ flexDirection: 'row' }}>{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => <Text key={day} style={[s.small, { width: `${100 / 7}%`, textAlign: 'center' }]}>{day}</Text>)}</View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {calendarMonthDays(month).map((date, index) => {
-            if (!date) return <View key={`empty-${index}`} style={{ width: `${100 / 7}%`, height: 44 }} />;
-            const endpoint = date === draft.start || date === draft.end;
-            const within = draft.mode === 'range' && !!draft.start && !!draft.end && date >= draft.start && date <= draft.end;
-            const past = date < currentDay;
-            return <Pressable key={date} accessibilityRole="button" accessibilityLabel={dateLabel(date)} accessibilityState={{ selected: endpoint || within, disabled: past }}
-              disabled={past} onPress={() => setDraft(selectDeadlineDay(draft, date))}
-              style={{ width: `${100 / 7}%`, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: endpoint ? 22 : 0,
-                backgroundColor: endpoint ? theme.teal : within ? theme.soft : 'transparent', opacity: past ? 0.3 : 1 }}>
-              <Text style={[s.label, { color: endpoint ? 'white' : theme.ink }]}>{Number(date.slice(-2))}</Text>
-            </Pressable>;
-          })}
+        <View style={{ flexDirection: 'row' }}>{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => <Text key={day} style={[s.small, { flex: 1, minWidth: 0, textAlign: 'center' }]}>{day}</Text>)}</View>
+        <View>
+          {Array.from({ length: monthDays.length / 7 }, (_, week) => <View key={week} style={{ flexDirection: 'row' }}>
+            {monthDays.slice(week * 7, week * 7 + 7).map((date, index) => {
+              if (!date) return <View key={`empty-${index}`} style={{ flex: 1, minWidth: 0, height: 44 }} />;
+              const endpoint = date === draft.start || date === draft.end;
+              const within = draft.mode === 'range' && !!draft.start && !!draft.end && date >= draft.start && date <= draft.end;
+              const past = date < currentDay;
+              return <Pressable key={date} accessibilityRole="button" accessibilityLabel={dateLabel(date)} accessibilityState={{ selected: endpoint || within, disabled: past }}
+                disabled={past} onPress={() => setDraft(selectDeadlineDay(draft, date))}
+                style={{ flex: 1, minWidth: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: endpoint ? 22 : 0,
+                  backgroundColor: endpoint ? theme.teal : within ? theme.soft : 'transparent', opacity: past ? 0.3 : 1 }}>
+                <Text style={[s.label, { color: endpoint ? 'white' : theme.ink }]}>{Number(date.slice(-2))}</Text>
+              </Pressable>;
+            })}
+          </View>)}
         </View>
         <Text accessibilityLiveRegion="polite" style={[s.small, { textAlign: 'center', color: theme.teal }]}>{draft.mode === 'range' && !draft.end
           ? draft.start ? `Earliest: ${dateLabel(draft.start)}. Now choose the latest date.` : 'Choose the earliest finish date.'
