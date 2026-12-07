@@ -101,9 +101,9 @@ function provider(result, { evidence = sources, inspect = () => {} } = {}) {
         { type: 'message', content: [{ type: 'output_text', text: 'The official product page lists a 5 W counter lamp. No public email or phone was found.', annotations: [] }] },
       ] });
       assert.ok(url.endsWith('/chat/completions'));
-      assert.equal(calls, 2, 'One research call and one formatting call; no hidden retries.');
+      assert.ok(calls <= 3, 'At most one repair, without repeating research.');
       inspect(JSON.parse(options.body));
-      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] });
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(Array.isArray(result) ? result[calls - 2] : result) } }] });
     },
   };
 }
@@ -216,4 +216,50 @@ test('a business question returns a concrete preparation plan without requiring 
   assert.equal(plan.durationDays, 1);
   assert.match(plan.days[0].actions[0].details, /one-page worksheet and consultation agenda/);
   assert.deepEqual(parseDecisionPlan(plan), plan);
+});
+
+
+test('a recoverable invalid result is repaired once without asking the user to retry', async () => {
+  const invalid = ready(); invalid.days = [];
+  const plan = await generateDecisionPlan(input, provider([invalid, ready()]));
+  assert.equal(plan.status, 'ready');
+  assert.equal(plan.days.length, 1);
+});
+
+test('natural supplier naming and pronouns do not require duplicated exact metadata', async () => {
+  const result = ready();
+  result.recommendation.name = 'Contact Counter Coffee for a quote';
+  result.days[0].actions[0].details = 'Ask them for sample availability and a written delivered quote before ordering.';
+  const plan = await generateDecisionPlan({ ...input, title: 'Find a coffee supplier' }, provider(result));
+  assert.equal(plan.status, 'ready');
+  assert.equal(plan.decisionBasis, undefined);
+});
+
+test('repair can return targeted clarification when evidence cannot support a recommendation', async () => {
+  const invalid = ready(); invalid.days = [];
+  const plan = await generateDecisionPlan(input, provider([invalid, clarification()]));
+  assert.equal(plan.status, 'needs_info');
+  assert.equal(plan.days.length, 0);
+});
+
+
+test('the screenshot regression is automatically corrected instead of returning research homework', async () => {
+  const generic = ready();
+  generic.recommendation.name = 'Engage local Shenzhen roasters';
+  generic.days[0].actions[0].title = 'Identify and contact local coffee roasters or distributors in Shenzhen';
+  generic.days[0].actions[0].details = 'Research and list at least 3 local coffee roasters or distributors.';
+  const corrected = ready();
+  corrected.recommendation.name = 'Contact Counter Coffee';
+  corrected.days[0].actions[0].title = 'Contact Counter Coffee for a quote';
+  corrected.days[0].actions[0].details = 'Ask about sample orders and delivery to Shenzhen.';
+  const plan = await generateDecisionPlan({ ...input, title: 'Finding a new coffee supplier for my cafe in Shenzhen' }, provider([generic, corrected]));
+  assert.equal(plan.recommendation.name, 'Contact Counter Coffee');
+  assert.equal(plan.days[0].actions[0].title, 'Contact Counter Coffee for a quote');
+});
+
+test('explicit supplier evaluation guidance is not mistaken for a selection request', async () => {
+  const guidance = ready();
+  guidance.days[0].actions[0].title = 'Research suppliers using your evaluation checklist';
+  const plan = await generateDecisionPlan({ ...input, title: 'Supplier evaluation checklist' }, provider(guidance));
+  assert.equal(plan.status, 'ready');
 });

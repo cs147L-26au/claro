@@ -38,7 +38,8 @@ export function DecisionPlanDetails({ plan, startDate, priorities, controls }: {
   return <>
     <Card soft>
       <Text style={[s.label, { color: theme.teal }]}>Suggested next move</Text>
-      <Text accessibilityRole="header" style={[s.title, { color: theme.teal, lineHeight: 24 }]}>{rec.headline}</Text>
+      <Text accessibilityRole="header" style={[s.title, { color: theme.teal, lineHeight: 24 }]}>{rec.name}</Text>
+      {rec.headline !== rec.name && <Body>{rec.headline}</Body>}
       <Pressable accessibilityRole="button" onPress={() => setSpecsOpen(true)} style={{ minHeight: 44, justifyContent: 'center' }}>
         <Text style={[s.label, { color: theme.teal, textDecorationLine: 'underline' }]}>Details & sources</Text>
       </Pressable>
