@@ -108,7 +108,7 @@ test('decision generation rejects malformed or truncated provider completions', 
 
 test('decision HTTP route shares origin, JSON, body-size, and rate protections with the existing route', async t => {
   let generated = 0;
-  const server = createApi({
+  const server = createApi({ authenticate: async () => 'test-user',
     generate: async () => ({ old: true }),
     generateDecision: async body => { validateDecisionRequest(body); generated++; return result; },
   });

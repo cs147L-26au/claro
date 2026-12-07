@@ -1,5 +1,5 @@
 /** Uploads only the explicitly recorded message; returns text for review, never sends a chat reply. */
-export async function requestTranscription(baseUrl: string, file: Blob | { uri: string; name: string; type: string }, signal?: AbortSignal): Promise<string> {
+export async function requestTranscription(baseUrl: string, file: Blob | { uri: string; name: string; type: string }, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<string> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -10,7 +10,7 @@ export async function requestTranscription(baseUrl: string, file: Blob | { uri: 
     // React Native FormData accepts a local file descriptor; browsers accept a Blob.
     if ('uri' in file) body.append('file', file as unknown as Blob);
     else body.append('file', file, file.type.includes('mp4') ? 'message.m4a' : 'message.webm');
-    const response = await fetch(`${baseUrl.replace(/\/$/, '')}/api/transcription`, { method: 'POST', body, signal: controller.signal });
+    const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/transcription`, { method: 'POST', body, signal: controller.signal });
     let result;
     try { result = await response.json(); } catch { throw new Error('Could not read the transcript. Please try again.'); }
     if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : 'Could not transcribe your recording. Please try again.');

@@ -7,18 +7,20 @@ import { discussPlan } from './plan-discussion.mjs';
 import { aiStatus } from './ai-provider.mjs';
 import { generateOnboardingTurn } from './onboarding.mjs';
 import { MAX_AUDIO_BYTES, transcribeRecording, validateRecording } from './transcription.mjs';
+import { createAuthenticator } from './auth.mjs';
 
-export function createApi({ generate = generatePriorities, generateDecision = generateDecisionPriorities, generatePlan = generateDecisionPlan, onboard = generateOnboardingTurn, transcribe = transcribeRecording, allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081,http://localhost:8082,http://localhost:8083,http://127.0.0.1:8081').split(',') } = {}) {
+export function createApi({ authenticate = createAuthenticator(), generate = generatePriorities, generateDecision = generateDecisionPriorities, generatePlan = generateDecisionPlan, onboard = generateOnboardingTurn, transcribe = transcribeRecording, allowedOrigins = (process.env.ALLOWED_ORIGINS ?? 'http://localhost:8081,http://localhost:8082,http://localhost:8083,http://127.0.0.1:8081').split(',').map(value => value.trim()).filter(Boolean) } = {}) {
   const requests = new Map();
   return http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     const send = (status, body) => { res.writeHead(status); res.end(JSON.stringify(body)); };
     const origin = req.headers.origin;
     if (origin && !allowedOrigins.includes(origin)) return send(403, { error: 'This origin is not allowed.' });
     if (origin) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     if (req.url === '/health' && req.method === 'GET') return send(200, { ok: true, ...aiStatus() });
     const audio = req.url === '/api/transcription';
@@ -27,13 +29,18 @@ export function createApi({ generate = generatePriorities, generateDecision = ge
     if (req.method !== 'POST') return send(405, { error: 'Use POST.' });
     const contentType = req.headers['content-type'] || '';
     if (!contentType.startsWith(audio ? 'multipart/form-data' : 'application/json')) return send(415, { error: audio ? 'Send a recording as multipart/form-data.' : 'Use application/json.' });
+    let userId;
+    try { userId = await authenticate(req); }
+    catch (error) { return send(error instanceof ApiError ? error.status : 503,
+      { error: error instanceof ApiError ? error.message : 'Sign-in verification is temporarily unavailable. Please try again.' }); }
     const now = Date.now();
-    for (const [ip, entry] of requests) if (entry.reset <= now) requests.delete(ip);
+    for (const [key, entry] of requests) if (entry.reset <= now) requests.delete(key);
     // The onboarding chat gets its own per-minute budget so a conversation can't starve other AI features.
-    const ip = audio ? `${req.socket.remoteAddress} transcription` : req.url === '/api/onboarding' ? `${req.socket.remoteAddress} onboarding` : req.socket.remoteAddress;
-    const entry = requests.get(ip) || { count: 0, reset: now + 60000 };
+    // A hosting proxy can share one IP across every caller. Limit verified accounts instead.
+    const rateKey = audio ? `${userId} transcription` : req.url === '/api/onboarding' ? `${userId} onboarding` : userId;
+    const entry = requests.get(rateKey) || { count: 0, reset: now + 60000 };
     if (++entry.count > (req.url === '/api/onboarding' ? 20 : 10)) { res.setHeader('Retry-After', '60'); return send(429, { error: 'Please wait a minute before asking again.' }); }
-    requests.set(ip, entry);
+    requests.set(rateKey, entry);
     try {
       const chunks = []; let size = 0;
       // Decision context can contain thousands of multi-byte characters.
@@ -65,8 +72,8 @@ export function createApi({ generate = generatePriorities, generateDecision = ge
   });
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const host = process.env.API_HOST || '127.0.0.1';
-  const port = Number(process.env.API_PORT || 8787);
+  const host = process.env.API_HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+  const port = Number(process.env.PORT || process.env.API_PORT || 8787);
   const server = createApi();
   server.requestTimeout = 110000;
   server.listen(port, host, () => {

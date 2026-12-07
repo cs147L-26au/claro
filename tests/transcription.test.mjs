@@ -43,7 +43,7 @@ test('provider failures and empty transcripts are actionable and never expose up
 
 test('client and HTTP route transcribe multipart audio, preserve JSON routes, reject invalid uploads and rate-limit audio separately', async t => {
   let calls = 0;
-  const server = createApi({
+  const server = createApi({ authenticate: async () => 'test-user',
     transcribe: async file => { calls++; assert.equal(await file.text(), 'test audio bytes'); return { text: 'I run a café.' }; },
     onboard: async () => ({ reply: 'Tell me more.' }),
   });
@@ -64,7 +64,7 @@ test('client and HTTP route transcribe multipart audio, preserve JSON routes, re
 });
 
 test('client cancellation and provider errors do not produce a transcript', async t => {
-  const server = createApi({ transcribe: async () => ({ text: '' }) });
+  const server = createApi({ authenticate: async () => 'test-user', transcribe: async () => ({ text: '' }) });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;

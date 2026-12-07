@@ -1,14 +1,14 @@
 import { parseDecisionPlan } from './decision-plan.ts';
 import type { DecisionPlan, DecisionPlanInput } from './decision-plan.ts';
 
-export async function requestDecisionPlan(baseUrl: string, input: DecisionPlanInput, signal?: AbortSignal): Promise<DecisionPlan> {
+export async function requestDecisionPlan(baseUrl: string, input: DecisionPlanInput, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<DecisionPlan> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(abort, 120000);
   try {
-    const response = await fetch(`${baseUrl.replace(/\/$/, '')}/api/decision-plan`, {
+    const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/decision-plan`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: controller.signal,
     });
     let result;

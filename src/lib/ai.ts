@@ -7,6 +7,13 @@ import type { DecisionPlanInput } from './decision-plan';
 import { requestDecisionPlan } from './decision-plan-client';
 import { resolveApiUrl } from './api-url';
 import { requestTranscription } from './transcription';
+import { requireSupabase } from './supabase';
+import { createAuthenticatedFetch } from './authenticated-fetch';
+const apiFetch = createAuthenticatedFetch(async () => {
+  const { data, error } = await requireSupabase().auth.getSession();
+  if (error) throw error;
+  return data.session?.access_token;
+});
 export type Suggestion = { summary: string; factors: { id: string; weight: number; reason: string }[] };
 function apiUrl() {
   return resolveApiUrl({
@@ -18,22 +25,22 @@ function apiUrl() {
   });
 }
 export function suggestDecisionPriorities(brief: DecisionBrief, signal?: AbortSignal) {
-  return requestDecisionPriorities(apiUrl(), brief, { signal });
+  return requestDecisionPriorities(apiUrl(), brief, { signal, fetchImpl: apiFetch });
 }
 export function generateTaskDecisionPlan(input: DecisionPlanInput, signal?: AbortSignal) {
-  return requestDecisionPlan(apiUrl(), input, signal);
+  return requestDecisionPlan(apiUrl(), input, signal, apiFetch);
 }
 export async function transcribeVoiceMessage(uri: string, signal: AbortSignal) {
   const file = Platform.OS === 'web'
     ? await (await fetch(uri, { signal })).blob()
     : { uri, name: 'message.m4a', type: 'audio/mp4' };
-  return requestTranscription(apiUrl(), file, signal);
+  return requestTranscription(apiUrl(), file, signal, apiFetch);
 }
 export async function suggestPriorities(context: string, factors: Factor[]): Promise<Suggestion> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 35000);
   try {
-    const response = await fetch(`${apiUrl()}/api/priorities`, {
+    const response = await apiFetch(`${apiUrl()}/api/priorities`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ context, factors: factors.map(({ id, name, description, weight }) => ({ id, name, description, weight })) }),
       signal: controller.signal,
@@ -61,7 +68,7 @@ export async function onboardingTurn(business: BusinessProfile, messages: ChatMe
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 35000);
   try {
-    const response = await fetch(`${apiUrl()}/api/onboarding`, {
+    const response = await apiFetch(`${apiUrl()}/api/onboarding`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
       body: JSON.stringify({
         business: { name: business.name, ownerName: business.ownerName, industry: business.industry, stage: business.stage },
@@ -80,13 +87,13 @@ export async function onboardingTurn(business: BusinessProfile, messages: ChatMe
     return body;
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw new Error('Claro took too long to respond. Please try again.');
-    if (error instanceof TypeError) throw new Error('Cannot reach the AI service. Start npm run api on your computer and check that both devices are on the same Wi-Fi.');
+    if (error instanceof TypeError) throw new Error('Cannot reach Claro. Check your connection and try again.');
     throw error;
   } finally { clearTimeout(timeout); }
 }
 
 export async function askAboutPlan(context: string, messages: ChatMessage[], signal: AbortSignal): Promise<string> {
-  const response = await fetch(`${apiUrl()}/api/plan-discussion`, {
+  const response = await apiFetch(`${apiUrl()}/api/plan-discussion`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({ context, messages: messages.slice(-9) }),
   });

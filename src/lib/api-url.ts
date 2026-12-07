@@ -17,7 +17,7 @@ function runtimeHostname(value?: string | null): string | undefined {
   } catch { return; }
 }
 
-function isLocalHost(hostname: string): boolean {
+export function isLocalHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
   if (host === '::' || host === '::1' || /^(fc|fd)[a-f\d]{2}:/.test(host) || /^fe[89ab][a-f\d]:/.test(host)) return true;
