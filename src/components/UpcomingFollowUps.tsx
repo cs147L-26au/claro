@@ -10,7 +10,7 @@ import { dateLabel } from '../lib/model';
 import { ChecklistStack } from './ChecklistStack';
 import { Heading, Icon, Notice, s, theme } from './ui';
 
-export function UpcomingFollowUps() {
+export function UpcomingFollowUps({ showEmpty = false }: { showEmpty?: boolean }) {
   const followups = usePostDecisionTasks();
   const plans = useAcceptedTaskPlans();
   const { data } = useStore();
@@ -32,6 +32,7 @@ export function UpcomingFollowUps() {
     <Heading>Post-decision tasks</Heading>
     {followups.error || plans.error || error ? <Notice error>{error || followups.error || plans.error}</Notice> : null}
     {followups.loading && !groups.length ? <ActivityIndicator color={theme.teal} accessibilityLabel="Loading checklist" /> : null}
+    {showEmpty && !followups.loading && !plans.loading && !followups.error && !plans.error && !groups.length && <View style={{ gap: 6 }}><Text style={s.label}>No follow-up steps yet</Text><Text style={s.body}>Once you add a decision plan to your calendar, its next steps will appear here.</Text></View>}
     {groups.map(group => {
       const saved = plans.data.find(plan => plan.decisionId === group.decisionId);
       const open = openDecisionId === group.decisionId;

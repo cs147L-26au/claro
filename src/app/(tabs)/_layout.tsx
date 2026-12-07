@@ -8,7 +8,7 @@ export default function TabLayout() {
   return <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: theme.teal, tabBarInactiveTintColor: theme.ink,
     tabBarPosition: desktop ? 'left' : 'bottom',
     tabBarStyle: desktop
-      ? { width: 216, backgroundColor: theme.bg, borderRightColor: theme.border, borderRightWidth: 1, paddingTop: 32, paddingHorizontal: 12 }
+      ? { width: 188, minWidth: 188, maxWidth: 188, backgroundColor: theme.bg, borderRightColor: theme.border, borderRightWidth: 1, paddingTop: 32, paddingHorizontal: 12 }
       : { backgroundColor: theme.bg, borderTopColor: theme.border, paddingTop: 8, height: 85, paddingBottom: 20 },
     tabBarLabelStyle: { fontSize: desktop ? 15 : 12, marginTop: desktop ? 0 : 3 },
     tabBarItemStyle: desktop ? { flex: 0, height: 56, marginBottom: 8, borderRadius: 16 } : { flex: 1 },
