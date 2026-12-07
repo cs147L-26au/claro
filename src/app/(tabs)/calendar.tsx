@@ -55,7 +55,15 @@ export default function Calendar() {
   const [showCompleted, setShowCompleted] = useState(false);
   const groups = useMemo(() => groupCalendarActions(followups.data, plans.data, data.tasks, data.decisions),
     [followups.data, plans.data, data.tasks, data.decisions]);
-  const { active: activeGroups, finished: finishedGroups } = splitFinishedGroups(groups);
+  const [showAllDates, setShowAllDates] = useState(false);
+  const visibleGroups = groups.flatMap(group => {
+    const steps = showAllDates ? group.steps : group.steps.filter(step => {
+      const timing = plannedActions.get(step.id);
+      return timing ? selected >= timing.start && selected <= timing.end : selected === step.due_date;
+    });
+    return steps.length ? [{ ...group, steps, completed: steps.filter(step => step.done).length }] : [];
+  });
+  const { active: activeGroups, finished: finishedGroups } = splitFinishedGroups(visibleGroups);
   const deadlineCounts = new Map<string, number>();
   groups.filter(group => group.deadline).forEach(group => deadlineCounts.set(group.deadline, (deadlineCounts.get(group.deadline) || 0) + 1));
   const selectedDeadlines = groups.filter(group => group.deadline === selected);
@@ -86,7 +94,7 @@ export default function Calendar() {
   const renderGroup = (group: CalendarActionGroup) => <View key={group.decisionId} style={{ gap: 12 }}>
       <View style={{ gap: 4 }}>
         <Text accessibilityRole="header" style={goalTitle}>{group.title}</Text>
-        <Text style={s.small}>{group.completed} of {group.steps.length} steps complete</Text>
+        <Text style={s.small}>{group.completed} of {group.steps.length} {showAllDates ? "steps complete" : "steps complete for this date"}</Text>
         <Text style={[s.label, { color: theme.teal }]}>{group.deadline ? `Finish by ${dateLabel(group.deadline)}`
           : plans.loading ? 'Loading plan deadline…' : plans.error ? 'Plan deadline unavailable' : 'No overall deadline set'}</Text>
       </View>
@@ -146,7 +154,7 @@ export default function Calendar() {
             if (!date) return <View key={column} style={{ flex: 1, minWidth: 0 }} />;
             const active = selected === date;
             return <Pressable key={date} accessibilityRole="button" accessibilityLabel={`${dateLabel(date)}, ${counts.get(date) || 0} open actions, ${deadlineCounts.get(date) || 0} plan deadlines`}
-              accessibilityState={{ selected: active }} onPress={() => setSelected(date)}
+              accessibilityState={{ selected: active }} onPress={() => { setSelected(date); setShowAllDates(false); }}
               style={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 16, backgroundColor: active ? theme.teal : date === today() ? theme.soft : 'transparent', gap: 4 }}>
               <Text style={[s.label, { color: active ? theme.white : theme.ink }]}>{Number(date.slice(-2))}</Text>
               <View style={{ flexDirection: 'row', gap: 3 }}>
@@ -169,14 +177,16 @@ export default function Calendar() {
       <Body>{group.completed === group.steps.length ? 'All actions complete.' : `${group.steps.length - group.completed} action${group.steps.length - group.completed === 1 ? '' : 's'} remaining.`}</Body>
       <Button secondary label="View decision & plan" onPress={() => openDecision(group.decisionId)} />
     </Card>)}
-    <Heading>Your ongoing task list{activeGroups.length > 0 && <Text style={goalTitle}> ({activeGroups.length})</Text>}</Heading>
+    <View style={s.wrap}><Chip label="Selected date" selected={!showAllDates} onPress={() => setShowAllDates(false)} /><Chip label="All dates" selected={showAllDates} onPress={() => setShowAllDates(true)} /></View>
+    <Body>{showAllDates ? "All steps across all dates." : "Steps for this date. Complete each step once within its suggested date range."}</Body>
+    <Heading>{showAllDates ? "All planned steps" : "Steps for this date"}{activeGroups.length > 0 && <Text style={goalTitle}> ({activeGroups.length})</Text>}</Heading>
     {followups.loading && <ActivityIndicator accessibilityLabel="Loading follow-ups" color={theme.teal} />}
     {followups.error ? <><Notice error>{followups.error}</Notice><Button secondary label="Try again" onPress={followups.refresh} /></> : null}
     {plans.error ? <><Notice error>{plans.error}</Notice><Button secondary label="Reload plan details" onPress={plans.refresh} /></> : null}
     {!adding && error ? <Notice error>{error}</Notice> : null}
     {activeGroups.map(renderGroup)}
-    {!followups.loading && !followups.error && !activeGroups.length && <Empty icon="check"
-      title={followups.data.length ? 'All caught up' : 'No actions yet'}
+    {!followups.loading && !plans.loading && !followups.error && !plans.error && !activeGroups.length && <Empty icon="check"
+      title={finishedGroups.length ? 'All steps complete' : showAllDates ? 'No actions yet' : 'No steps scheduled for this date'}
        />}
     {finishedGroups.length > 0 && <Button secondary label={showCompleted ? 'Hide completed actions' : `Show completed actions (${finishedGroups.length})`}
       onPress={() => setShowCompleted(value => !value)} />}
