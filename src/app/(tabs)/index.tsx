@@ -17,6 +17,50 @@ export default function Home() {
   // Only deadlines the owner set count: plan steps carry suggested pacing dates, not deadlines.
   const { overdue, soon } = dueStatus([...open.map(t => t.dueDate), ...upcoming.map(d => d.reviewDate)]);
   const badge = overdue ? theme.error : soon ? theme.gold : theme.teal;
+  if (isWide) return <Page wide title="Claro" action={<IconButton name="account" label="Account" onPress={() => router.push('/account')} />}>
+    <View style={[s.row, { gap: 10 }]}>
+      <View style={{ backgroundColor: badge, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}><Icon name={overdue ? 'calendar' : 'check'} color={soon ? theme.ink : theme.white} size={18} /></View>
+      <Text style={s.label}>{overdue ? `${overdue} overdue` : soon ? `${soon} due soon` : 'All good for now'}</Text>
+      <Text style={s.small}>{!overdue && !soon ? 'No deadlines need your attention today.' : 'Check your tasks and review dates below.'}</Text>
+    </View>
+    {!business?.plan && !schemaMissing && <View style={[s.card, s.soft, { padding: 28, gap: 14 }]}>
+      <Text style={[s.small, { color: theme.teal }]}>START HERE</Text>
+      <Text accessibilityRole="header" style={[s.heading, { fontSize: 28, lineHeight: 34 }]}>A clearer direction for your business.</Text>
+      <Body>Tell Claro about your business and goals. Together, we’ll build a plan around what matters to you.</Body>
+      <View style={{ alignSelf: 'flex-start', marginTop: 4 }}><Button icon="sparkles" label="Start planning with Claro" onPress={() => router.push(business ? '/onboarding/chat' : '/onboarding')} /></View>
+    </View>}
+    {schemaMissing && <Notice>Your business plan is unavailable right now. You can still work on your tasks.</Notice>}
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 24 }}>
+      <View style={{ flex: 1.45, minWidth: 0, gap: 24 }}>
+        <Card>
+          <View style={s.between}><Heading>Your decisions to make</Heading><Text style={s.small}>{open.length} open</Text></View>
+          <Body>{open.length ? 'Pick up where you left off, or start a new decision.' : 'Describe a decision and turn it into practical next steps.'}</Body>
+          {open.slice(0, 3).map(t => <Pressable key={t.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id } })} style={[s.row, { paddingVertical: 16, borderTopWidth: 1, borderTopColor: theme.border }]}>
+            <Icon name="tasks" size={20} /><Text style={[s.title, { flex: 1 }]}>{t.title}</Text><Icon name="arrow" size={18} />
+          </Pressable>)}
+          <View style={{ alignSelf: 'flex-start' }}><Button secondary={!business?.plan} icon="plus" label="Add task" onPress={() => router.push('/task/new')} /></View>
+          {open.length > 3 && <Button secondary label="View all tasks" onPress={() => router.push('/tasks')} />}
+        </Card>
+        <Card><UpcomingFollowUps showEmpty /></Card>
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 24 }}>
+        <Card>
+          <Heading>Upcoming decisions</Heading>
+          {upcoming.length ? upcoming.slice(0, 3).map(d => <Pressable key={d.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/decision/[id]', params: { id: d.id } })} style={[s.row, { paddingVertical: 10 }]}>
+            <View style={{ backgroundColor: theme.soft, borderRadius: 12, padding: 10, minWidth: 48, alignItems: 'center' }}><Text style={s.small}>{new Date(d.reviewDate + 'T12:00:00').toLocaleDateString(undefined, { month: 'short' })}</Text><Heading>{d.reviewDate.slice(8)}</Heading></View>
+            <View style={{ flex: 1, gap: 4 }}><Text style={s.label}>{d.title}</Text><Text style={s.small}>{d.reviewDate <= today() ? 'Ready for your review' : d.choice}</Text></View>
+          </Pressable>) : <><Text style={s.label}>No reviews scheduled</Text><Body>Add a review date to a saved decision to revisit it here.</Body></>}
+        </Card>
+        {business?.plan && <Card>
+          <Heading>{business.name}’s plan</Heading>
+          {!!business.plan.summary && <Body>{business.plan.summary}</Body>}
+          {business.plan.goals.map((goal, i) => <View key={i} style={[s.row, { alignItems: 'flex-start' }]}><Icon name="check" size={18} /><Text style={[s.body, { flex: 1 }]}>{goal}</Text></View>)}
+          <Button secondary icon="sparkles" label="Revisit with Claro" onPress={() => router.push('/onboarding/chat')} />
+        </Card>}
+        <Card><Heading>What matters most</Heading><Body>Keep your decisions aligned with your business priorities.</Body><Button secondary icon="priorities" label="Review priorities" onPress={() => router.push('/priorities')} /></Card>
+      </View>
+    </View>
+  </Page>;
   return <Page wide title="Claro" action={<IconButton name="account" label="Account" onPress={() => router.push('/account')} />}>
     <Card soft><View style={[s.row, { alignItems: 'flex-start' }]}>
       <View accessibilityLabel={overdue ? `${overdue} overdue` : soon ? `${soon} due soon` : 'Nothing due'} style={{ backgroundColor: badge, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
