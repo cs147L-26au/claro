@@ -1,0 +1,30 @@
+# Deploys the Node API only. iOS/Android remain Expo apps.
+services:
+  - type: web
+    name: claro-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node --experimental-strip-types server/index.mjs
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.3
+      - key: NODE_ENV
+        value: production
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: SUPABASE_URL
+        value: https://hexdjlxqcrodaugntwlw.supabase.co
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
+      - key: OPENAI_RESEARCH_MODEL
+        value: gpt-4.1-mini
+      - key: OPENAI_TRANSCRIPTION_MODEL
+        value: gpt-transcribe
+      # Native apps do not send a browser Origin. No browser access is needed.
+      - key: ALLOWED_ORIGINS
+        value: ""

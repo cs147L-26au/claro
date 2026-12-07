@@ -48,7 +48,7 @@ test('malformed, truncated, duplicate, and unknown suggestions are rejected; rat
   }
 });
 test('HTTP API accepts JSON, rejects invalid origins, and limits repeated requests', async t => {
-  const server = createApi({ generate: async body => { validateRequest(body); return result; } });
+  const server = createApi({ authenticate: async () => 'test-user', generate: async body => { validateRequest(body); return result; } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}/api/priorities`;

@@ -68,7 +68,7 @@ test('onboarding sends the conversation as data with a strict schema', async () 
   await assert.rejects(generateOnboardingTurn(input, { key: '' }), e => e.status === 503);
 });
 test('HTTP API serves the onboarding route', async t => {
-  const server = createApi({ onboard: async body => { validateOnboardingRequest(body); return validateOnboardingResult(question, factors); } });
+  const server = createApi({ authenticate: async () => 'test-user', onboard: async body => { validateOnboardingRequest(body); return validateOnboardingResult(question, factors); } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const response = await fetch(`http://127.0.0.1:${server.address().port}/api/onboarding`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
